@@ -48,6 +48,8 @@ below use that prefix.
 | an alert that keeps coming back until they react | `create_notification` with `acknowledge`, then `wait_for_ack` |
 | to drop a notification that no longer applies | `retract_notifications` with the `collapse_id` it was sent with |
 | to watch a long task move | `create_activity`, then `update_activity` a few times, then `end_activity` |
+| to watch several jobs or downloads at once | a queue Live Activity |
+| a code to type in somewhere else (a locker, a door, a sign-in prompt) | a code Live Activity |
 | a number to glance at later | `create_widget` once, then `update_widget` |
 | a reminder later or on a repeat | `create_scheduled_notification` |
 | a report to read at a desk | `send_email` (only to addresses verified in the app) |
@@ -235,7 +237,33 @@ status text.
 - `generic` with `progress` (0 to 1) suits one long job; `steps` suits a sequence. The
   description of the `content_json` argument of `update_activity` lists every template's fields, and
   `get_pushward_docs {"kind": "full", "section": "Gauge Template"}` has the details for one
-  template.
+  template. A `gauge` takes up to 4 `thresholds`; a single one inside the range is drawn as the
+  target next to the value, so leave it out of `state`.
+
+Jobs that run side by side (a CI matrix, a download queue) fit one `queue` card: 1 to 8
+`rows`, each a `label` with a `status` (`active`, `pending`, `done` or `failed`) and an
+optional `progress` and short `value`. Send every row on each update. The card ends itself a
+few seconds after the last row is `done`, but a `failed` row never is, so end it yourself after
+a failure. `"order": "status"` puts failed rows on top.
+
+```
+update_activity {"slug": "agent-ci-matrix", "state": "ongoing",
+  "content_json": "{\"template\":\"queue\",\"order\":\"status\",\"rows\":[{\"label\":\"lint\",\"status\":\"done\"},{\"label\":\"test linux\",\"progress\":0.6,\"value\":\"3m\"},{\"label\":\"test macos\",\"status\":\"pending\"}]}"}
+```
+
+A code the user types in somewhere else goes on a `code` card: `code` is up to 16 characters,
+`qr` adds a QR code on the Lock Screen, and with an `end_date` the card counts down and the
+server ends it at that time. `"sensitive": true` shows dots while the phone is locked and keeps
+the code out of the alert and off the watch. It is not encryption: the code still passes
+through the server and Apple, so a password does not belong there. Neither card records an
+answer, so there is nothing to `wait_for_answer` on. App builds older than these two templates
+show a plain card instead: the code (the subtitle when it is sensitive), or the queue's
+"3 of 7".
+
+```
+update_activity {"slug": "agent-locker-pickup", "state": "ongoing",
+  "content_json": "{\"template\":\"code\",\"code\":\"482 913\",\"subtitle\":\"Locker WAW123M\",\"sensitive\":true}"}
+```
 
 ## Widgets, schedules, email
 
@@ -253,6 +281,16 @@ day with no data. It needs PushWard iOS 1.30.0.
 
 ```
 create_widget {"slug": "agent-builds", "name": "Builds", "content_json": "{\"template\":\"heatmap\",\"label\":\"builds\",\"cells\":[3,0,5,null,2,8,4]}"}
+```
+
+`segments` (2 to 10) cuts a `progress` bar or a `gauge` ring into that many parts. A `status`
+widget can carry `checks`, up to 20 `{label, severity}` pairs drawn as one mark each; the
+labels are read aloud and listed in the app. Give it a `stale_after`, so a source that stops
+reporting shows as stale rather than green. Both keys are refused on other templates, and
+moving a widget to another template means sending them as `null` in the same update.
+
+```
+create_widget {"slug": "agent-services", "name": "Services", "stale_after": 3600, "content_json": "{\"template\":\"status\",\"severity\":\"warning\",\"label\":\"1 degraded\",\"checks\":[{\"label\":\"api\",\"severity\":\"success\"},{\"label\":\"db\",\"severity\":\"warning\"}]}"}
 ```
 
 Leave `style` out of widget content unless the user asks for a particular look. Every template

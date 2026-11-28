@@ -146,12 +146,13 @@ General rules for any code that talks to the PushWard REST API
 Writing Live Activity content that renders well on the Dynamic Island and Lock
 Screen.
 
-- **Pick the right template.** Eleven templates, each with a distinct layout:
+- **Pick the right template.** Thirteen templates, each with a distinct layout:
   `generic` (progress for builds/downloads/deploys), `timer` (also accepted as
   `countdown`: counts down to a deadline with automatic warning/completion
   pushes, or up from a start time, and pauses either way), `steps` (CI/CD multi-stage
   matrix), `alert` (severity-based monitoring with deep links), `gauge`
-  (numeric value within min/max, progress auto-computed server-side), `timeline`
+  (numeric value within min/max, progress auto-computed server-side, with up
+  to 4 `thresholds`: a single one in range is drawn as the target), `timeline`
   (real-time sparkline; each push appends a data point and the server keeps the
   history), `board` (a grid of 1-4 labeled status tiles such as room sensors or
   service health, `tiles` replaced wholesale per update), `log` (a scrolling feed
@@ -163,7 +164,10 @@ Screen.
   server can record the tapped option itself and end the card), `checklist`
   (a short list of 1-8 items a person ticks off from the card, such as a
   packing or pre-flight list; not for a decision, which is what `approval` is
-  for). Always set `content.template`.
+  for), `code` (one code to type in or show, such as a locker pickup or a
+  sign-in code, optionally with a QR code and an expiry), `queue` (1-8 rows
+  that each carry their own status and progress, such as parallel jobs or a
+  download queue). Always set `content.template`.
 - **Images are fetched by the device, not the server.** `content.image_url` is
   accepted on `generic`, `steps` and `media` only (anything else is a `422`), and the
   phone downloads it itself - a LAN or Tailscale host renders nothing at all.
@@ -245,6 +249,24 @@ Screen.
   server fills them from the count. Read ticks with `wait_for_answer` (pass
   the ids you last saw checked as `seen_checked` so a tick between two calls
   is not missed) or `get_activity`.
+- **Code specifics.** Send `code` (1-16 characters, one line) and, when it
+  expires, `end_date`: the card counts down to it and the server ends the
+  activity at that time, so there is no end call to schedule. `qr` (at most 84
+  bytes) adds a QR code on the Lock Screen. `sensitive: true` keeps the code
+  off the locked Lock Screen, the watch, the Android chip and the start alert,
+  but it is not encryption; the code still passes through the server and
+  APNs. The card has no buttons (`url_action` and the rest are a `422`), and
+  the server fills `state` and `progress` for older builds. Every new code is a
+  high-priority push, so change it only when the code changes.
+- **Queue specifics.** `rows` is replaced wholesale, so send every row each
+  time, each with a `label` and a `status` (`active` by default, `pending`,
+  `done`, `failed`). A PATCH that changes only rows' `progress` or `value` goes
+  out as a low-priority, coalescable push; any other change goes out at once.
+  The server ends the activity a few seconds after every row is `done` (not
+  with `auto_end: false`), and a `failed` row never counts as done, so end a
+  failed run yourself. `order: "status"` floats failed rows to the top;
+  `row_progress: "ring"` fits a fourth row on the Lock Screen. Do not send
+  `progress` or `state`; the server fills them ("3 of 7").
 
 ## relay-provider
 
