@@ -616,25 +616,73 @@ func TestActivityApprovalOptionFieldParity(t *testing.T) {
 	}
 }
 
-// The checklist item is inline in the spec, so the general sweep never sees its
-// fields, and checked is the one that carries the keep-the-tick rule.
-func TestActivityChecklistItemFieldParity(t *testing.T) {
+// The general sweep stops at top-level content fields, so the fields of an
+// array item (a checklist item, a queue row, a gauge threshold) reach the spec
+// without reaching agents. Each has to be named in its template's own clause;
+// the sentinel is a field the committed spec must already carry, so a stale
+// openapi.yaml fails here instead of passing on an empty item.
+func TestActivityArrayItemFieldParity(t *testing.T) {
 	spec := apiSpec(t)
-	ref, ok := activityContentMapping(t, spec)["checklist"]
-	if !ok {
-		t.Fatal("the spec mapping carries no checklist template")
+	mapping := activityContentMapping(t, spec)
+	for _, tc := range []struct{ template, field, sentinel, clause string }{
+		{"checklist", "items", "checked", activityChecklistClause},
+		{"queue", "rows", "status", activityQueueClause},
+		{"gauge", "thresholds", "label", activityGaugeClause},
+	} {
+		ref, ok := mapping[tc.template]
+		if !ok {
+			t.Errorf("the spec mapping carries no %s template", tc.template)
+			continue
+		}
+		arr, ok := spec.Components.Schemas[refTypeName(ref)].Properties[tc.field]
+		if !ok || arr.Items == nil {
+			t.Errorf("%s carries no %s array", ref, tc.field)
+			continue
+		}
+		props := resolveRef(spec, *arr.Items).Properties
+		if _, ok := props[tc.sentinel]; !ok {
+			t.Errorf("%s %s carry no %s - the committed openapi.yaml is behind the server", tc.template, tc.field, tc.sentinel)
+		}
+		for name := range props {
+			if !mentionsField(tc.clause, name) {
+				t.Errorf("%s %s field %q is in the spec but absent from the %s clause", tc.template, tc.field, name, tc.template)
+			}
+		}
 	}
-	items, ok := spec.Components.Schemas[refTypeName(ref)].Properties["items"]
-	if !ok || items.Items == nil {
-		t.Fatalf("%s carries no items array", ref)
+}
+
+// segments and checks are a 422 off the templates that take them, so a mention
+// anywhere in the description (all the widget sweep asks for) is not enough:
+// each has to sit in the clause of every template that takes it, and every
+// field of a check has to be named there.
+func TestWidgetTemplateGatedFieldParity(t *testing.T) {
+	for _, tc := range []struct{ clause, field string }{
+		{widgetProgressClause, "segments"},
+		{widgetGaugeClause, "segments"},
+		{widgetStatusClause, "checks"},
+	} {
+		if !mentionsField(tc.clause, tc.field) {
+			t.Errorf("%q is absent from the clause %q", tc.field, tc.clause)
+		}
 	}
-	props := resolveRef(spec, *items.Items).Properties
-	if _, ok := props["checked"]; !ok {
-		t.Fatal("checklist items carry no checked - the committed openapi.yaml is behind the server")
+	spec := apiSpec(t)
+	checks, ok := spec.Components.Schemas[widgetContentSchema].Properties["checks"]
+	if !ok || checks.Items == nil {
+		t.Fatalf("%s carries no checks array - the committed openapi.yaml is behind the server", widgetContentSchema)
 	}
-	for name := range props {
-		if !mentionsField(activityChecklistClause, name) {
-			t.Errorf("checklist item field %q is in the spec but absent from the checklist clause", name)
+	check := resolveRef(spec, *checks.Items)
+	if len(check.Properties) == 0 {
+		t.Fatal("widget checks carry no fields")
+	}
+	for name := range check.Properties {
+		if !mentionsField(widgetStatusClause, name) {
+			t.Errorf("widget check field %q is in the spec but absent from the status clause", name)
+		}
+	}
+	severity := check.Properties["severity"]
+	for _, v := range severity.Enum {
+		if !strings.Contains(widgetStatusClause, v) {
+			t.Errorf("check severity %q is in the spec enum but absent from the status clause", v)
 		}
 	}
 }
@@ -999,10 +1047,10 @@ func TestContentJSONDesc(t *testing.T) {
 	// The board/log/media/approval/checklist templates must be advertised in the
 	// enum and documented; approval and checklist also have to point at the tool
 	// that reads the outcome.
-	if !strings.Contains(aPatch, "timeline|board|log|media|approval|checklist)") {
-		t.Errorf("activity desc missing board/log/media/approval/checklist in template enum: %s", aPatch)
+	if !strings.Contains(aPatch, "timeline|board|log|media|approval|checklist|code|queue)") {
+		t.Errorf("activity desc missing board/log/media/approval/checklist/code/queue in template enum: %s", aPatch)
 	}
-	for _, doc := range []string{"board (tiles", "log (lines", "media (", "approval (a question card", "checklist (a short list", "wait_for_answer"} {
+	for _, doc := range []string{"board (tiles", "log (lines", "media (", "approval (a question card", "checklist (a short list", "code (a one-line code", "queue (1-8 rows", "wait_for_answer"} {
 		if !strings.Contains(aPatch, doc) {
 			t.Errorf("activity desc missing %q: %s", doc, aPatch)
 		}
