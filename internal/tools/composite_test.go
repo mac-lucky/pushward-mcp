@@ -363,6 +363,8 @@ func TestBuildTestContent_AllLifecycleTemplatesValidJSON(t *testing.T) {
 		"media":     {"template", "media_title", "playback_state", "position_seconds", "controls"},
 		"approval":  {"template", "options", "source"},
 		"checklist": {"template", "items"},
+		"code":      {"template", "code"},
+		"queue":     {"template", "rows"},
 	}
 	// Parity: the assertions below must cover exactly the templates the tool
 	// advertises in lifecycleTemplates - adding one to the enum without a fixture
@@ -1142,6 +1144,21 @@ func TestBuildEndContent_ChecklistLeavesItemsOut(t *testing.T) {
 	}
 	if _, ok := content["items"]; ok || content["template"] != "checklist" {
 		t.Errorf("ending a checklist must not re-send items (a tick since the read would be undone), got %v", content)
+	}
+}
+
+// GET returns a code card's server-filled live_progress; re-sent, the server
+// takes it as the caller's and refuses the end.
+func TestBuildEndContent_CodeLeavesLiveProgressOut(t *testing.T) {
+	activity := map[string]any{"content": map[string]any{
+		"template": "code", "code": "482 913", "end_date": 1791150600, "live_progress": true,
+	}}
+	var content map[string]any
+	if err := json.Unmarshal(buildEndContent(activity, "Done"), &content); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := content["live_progress"]; ok || content["code"] != "482 913" || content["end_date"] == nil {
+		t.Errorf("ending a code card must keep the code and end_date and drop live_progress, got %v", content)
 	}
 }
 
@@ -1973,18 +1990,21 @@ func TestHandleWaitForAnswer_EmptyTemplateIsError(t *testing.T) {
 }
 
 func TestHandleWaitForAnswer_NonApprovalTemplateIsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, activityJSON("ongoing", "generic", ""))
-	}))
-	defer srv.Close()
-	api := client.NewAPIClient(srv.URL, "tok")
+	// A queue's done rows read like ticks, but a queue or a code card records no answer.
+	for _, tmpl := range []string{"generic", "code", "queue"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, activityJSON("ongoing", tmpl, ""))
+		}))
+		api := client.NewAPIClient(srv.URL, "tok")
 
-	result, err := handleWaitForAnswer(context.Background(), newReq(map[string]any{"slug": "appr"}), api)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !result.IsError || !strings.Contains(resultText(t, result), "not approval or checklist") {
-		t.Errorf("a template that is neither approval nor checklist should fail immediately, got: %s", resultText(t, result))
+		result, err := handleWaitForAnswer(context.Background(), newReq(map[string]any{"slug": "appr"}), api)
+		srv.Close()
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", tmpl, err)
+		}
+		if !result.IsError || !strings.Contains(resultText(t, result), "not approval or checklist") {
+			t.Errorf("%s: a template that is neither approval nor checklist should fail immediately, got: %s", tmpl, resultText(t, result))
+		}
 	}
 }
 

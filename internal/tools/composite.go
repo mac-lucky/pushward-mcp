@@ -44,6 +44,8 @@ const (
 	tmplMedia     = "media"
 	tmplApproval  = "approval"
 	tmplChecklist = "checklist"
+	tmplCode      = "code"
+	tmplQueue     = "queue"
 
 	defaultTemplate = tmplGeneric
 )
@@ -1124,6 +1126,24 @@ var testContentBuilders = map[string]testContentBuilder{
 			{"id": "ended", "label": "Lifecycle test ended", "checked": progress >= 1},
 		}
 	},
+	// code requires the code itself; the server fills progress and state
+	// (the code) and replaces the shared ones sent here.
+	tmplCode: func(content map[string]any, _ float64, _, _ string) {
+		content["code"] = "PW-4821"
+	},
+	// queue requires 1-8 rows. Like the checklist, the ongoing frame keeps a
+	// row open: an all-done queue ends itself a few seconds later, which would
+	// race the ongoing check. The server fills progress and state from the rows.
+	tmplQueue: func(content map[string]any, progress float64, _, _ string) {
+		last := map[string]any{"label": "Lifecycle test ended", "status": "active", "progress": progress}
+		if progress >= 1 {
+			last = map[string]any{"label": "Lifecycle test ended", "status": "done"}
+		}
+		content["rows"] = []map[string]any{
+			{"label": "Lifecycle test started", "status": "done"},
+			last,
+		}
+	},
 }
 
 func buildTestContent(tmpl string, progress float64, state, tapURL string) json.RawMessage {
@@ -1299,8 +1319,13 @@ func buildEndContent(activity map[string]any, reason string) json.RawMessage {
 	}
 	// Re-sent items would set every checked from this read and undo a tick
 	// that lands before the PATCH; left out, the server keeps the stored ones.
-	if contentMap["template"] == tmplChecklist {
+	switch contentMap["template"] {
+	case tmplChecklist:
 		delete(contentMap, "items")
+	case tmplCode:
+		// live_progress is the server's fill on a code card; sent back, it
+		// reads as the caller's and the end is a 422.
+		delete(contentMap, "live_progress")
 	}
 	contentMap["state"] = reason
 	data, _ := json.Marshal(contentMap)
