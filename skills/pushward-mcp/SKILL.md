@@ -256,9 +256,9 @@ A code the user types in somewhere else goes on a `code` card: `code` is up to 1
 server ends it at that time. `"sensitive": true` shows dots while the phone is locked and keeps
 the code out of the alert and off the watch. It is not encryption: the code still passes
 through the server and Apple, so a password does not belong there. Neither card records an
-answer, so there is nothing to `wait_for_answer` on. App builds older than these two templates
-show a plain card instead: the code (the subtitle when it is sensitive), or the queue's
-"3 of 7".
+answer, so there is nothing to `wait_for_answer` on. Both need PushWard iOS 1.34.0 or Android
+1.8.0; older builds show a plain card instead: the code (the subtitle when it is sensitive), or
+the queue's "3 of 7".
 
 ```
 update_activity {"slug": "agent-locker-pickup", "state": "ongoing",

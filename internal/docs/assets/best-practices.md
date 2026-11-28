@@ -256,8 +256,9 @@ Screen.
   off the locked Lock Screen, the watch, the Android chip and the start alert,
   but it is not encryption; the code still passes through the server and
   APNs. The card has no buttons (`url_action` and the rest are a `422`), and
-  the server fills `state` and `progress` for older builds. Every new code is a
-  high-priority push, so change it only when the code changes.
+  the server fills `state` and `progress` for builds older than iOS 1.34.0 or
+  Android 1.8.0, which draw a plain card. Every new code is a high-priority
+  push, so change it only when the code changes.
 - **Queue specifics.** `rows` is replaced wholesale, so send every row each
   time, each with a `label` and a `status` (`active` by default, `pending`,
   `done`, `failed`). A PATCH that changes only rows' `progress` or `value` goes
