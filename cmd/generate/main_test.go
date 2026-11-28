@@ -1035,6 +1035,19 @@ func TestContentJSONDesc(t *testing.T) {
 	if strings.Contains(wPost, "tiles") || strings.Contains(wPost, "log_backlog") {
 		t.Errorf("widget desc should not mention activity board/log fields: %s", wPost)
 	}
+	// The parity tests check the clause variables, so each one has to reach the
+	// finished description: one dropped from the concatenation would pass them
+	// while the tools lose that template's shape.
+	for i, clause := range []string{
+		widgetTemplateEnumClause, widgetSharedFieldsClause, widgetProgressClause, widgetStatusClause,
+		widgetGaugeClause, widgetStatListClause, widgetTrendClause, widgetCountdownClause,
+		widgetBatteryClause, widgetScheduleClause, widgetFlowClause, widgetHeatmapClause,
+		widgetGatedClause, widgetStyleClause,
+	} {
+		if !strings.Contains(wPost, clause) {
+			t.Errorf("widget desc missing clause %d: %q", i, clause)
+		}
+	}
 	// Widget PATCH: merge-patch wording present.
 	if wPatch := contentJSONDesc(true, "PATCH"); !strings.Contains(wPatch, "Merge Patch") {
 		t.Errorf("widget PATCH desc should mention merge-patch: %s", wPatch)
