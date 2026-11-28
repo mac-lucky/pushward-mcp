@@ -241,6 +241,40 @@ func TestBuildTestContent_Checklist(t *testing.T) {
 	}
 }
 
+// An all-done queue ends itself like a ticked checklist, so the ongoing frame
+// must keep a row that is not done.
+func TestBuildTestContent_Queue(t *testing.T) {
+	allDone := func(progress float64) bool {
+		var c struct {
+			Rows []struct {
+				Label  string `json:"label"`
+				Status string `json:"status"`
+			} `json:"rows"`
+		}
+		if err := json.Unmarshal(buildTestContent("queue", progress, "x", ""), &c); err != nil {
+			t.Fatalf("invalid JSON: %v", err)
+		}
+		if len(c.Rows) == 0 {
+			t.Fatalf("progress %v: no rows", progress)
+		}
+		for _, r := range c.Rows {
+			if r.Label == "" {
+				t.Errorf("row %+v needs a label", r)
+			}
+			if r.Status != "done" {
+				return false
+			}
+		}
+		return true
+	}
+	if allDone(0.5) {
+		t.Error("ongoing frame marks every row done, want one open")
+	}
+	if !allDone(1) {
+		t.Error("ended frame leaves a row open, want every row done")
+	}
+}
+
 func TestBuildTestContent_Log(t *testing.T) {
 	raw := buildTestContent("log", 0.5, "Booting", "")
 	var m map[string]any
