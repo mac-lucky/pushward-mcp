@@ -1015,7 +1015,7 @@ components:
       type: object
     ContentCode:
       additionalProperties: true
-      description: "A one-line code to type or show at a counter, a locker or a login prompt (code, 1-16 characters), with an optional qr payload the device draws as a QR code on the Lock Screen and an optional end_date the card counts down to. The server ends the activity at end_date by itself, like an approval past its deadline (dismissal_ttl, else ended_ttl, controls how long the expired card stays, at most 4 hours); you send nothing. sensitive: true keeps the code off the locked Lock Screen, the watch and the Android chip, and out of state, so out of every alert: state then carries the subtitle, else the activity name. The card has no buttons: url, url_action and the secondary pair, alarm and live_progress are refused. progress, state, start_date and live_progress are filled by the server for older app builds, which show the generic card: the code (or, when sensitive, the subtitle or name) in the state line, counting down to end_date. Send code updates sparingly: every change is a high-priority push."
+      description: "A one-line code to type or show at a counter, a locker or a login prompt (code, 1-16 characters), with an optional qr payload the device draws as a QR code on the Lock Screen and an optional end_date the card counts down to. The server ends the activity at end_date by itself, like an approval past its deadline (dismissal_ttl, else ended_ttl, controls how long the expired card stays, at most 4 hours); you send nothing. sensitive: true keeps the code off the Lock Screen, the Dynamic Island, the watch, the Android lock screen (the whole card is hidden while the phone is locked) and the Android status-bar chip, and out of state, so out of every alert: state then carries the subtitle, else the activity name. The app and the Mac show it. The card has no buttons: url, url_action and the secondary pair, alarm and live_progress are refused. progress, state, start_date and live_progress are filled by the server for older app builds, which show the generic card: the code (or, when sensitive, the subtitle or name) in the state line, counting down to end_date. Send code updates sparingly: every change is a high-priority push."
       properties:
         accent_color:
           description: "Accent color: named color or hex (#RRGGBB / #RRGGBBAA)."
@@ -1024,7 +1024,7 @@ components:
           description: "Background color: named color or hex."
           type: string
         code:
-          description: The code, drawn as one line exactly as sent (spaces and dashes included). 1-16 characters, no line break. Required when template is code.
+          description: The code, drawn as one line exactly as sent (spaces and dashes included). 1-16 characters, no line break. Required when template is code. An update with a different code drops the stored qr and end_date unless it sends them too, so the old QR and deadline never carry over to the new code; sensitive is kept.
           maxLength: 16
           minLength: 1
           type: string
@@ -1054,7 +1054,7 @@ components:
           minimum: 0
           type: number
         qr:
-          description: Optional payload the device encodes as a QR code beside the code on the Lock Screen (not on the Dynamic Island, the watch or Android, which shows it in the app). At most 84 bytes of UTF-8.
+          description: Optional payload the device encodes as a QR code beside the code on the Lock Screen (not on the Dynamic Island, the watch or Android, which shows it in the app); a sensitive code shows a lock tile in its place there. At most 84 bytes of UTF-8.
           maxLength: 84
           type: string
         remaining_time:
@@ -1062,7 +1062,7 @@ components:
           minimum: 0
           type: integer
         sensitive:
-          description: "true keeps the code off surfaces seen while the device is locked: the locked Lock Screen shows dots, the watch and the Android chip never show it, and the server keeps it out of state, so out of the start alert and of older app builds (state then carries the subtitle, else the activity name). The Dynamic Island and the Mac still show it. Defaults to false."
+          description: true keeps the code off the Lock Screen (six dots and a lock tile, locked or not), the Dynamic Island (a countdown, dots when expanded), the watch, the Android lock screen (the whole card is hidden while the phone is locked, whatever the user's lock-screen setting) and the Android status-bar chip, and the server keeps it out of state, so out of every alert and of older app builds (state then carries the subtitle, else the activity name). The PushWard app, the Mac notch and the unlocked Android notification show the code. A card made anew starts unhidden, so send it on every send of a private code. Defaults to false.
           type: boolean
         snoozed_until:
           description: Server-set unix timestamp marking the new end_date after the most recent snooze. Non-nil and >= now means the activity is currently snoozed.
@@ -2617,7 +2617,7 @@ components:
       type: object
     ContentQueue:
       additionalProperties: true
-      description: "A list of 1-8 rows, each with its own status (active, pending, done or failed), an optional progress and a short value, e.g. downloads in a queue or parallel CI jobs. Rows are replaced wholesale on each update. row_progress picks how the Lock Screen draws a row's progress: bar (the default) under each row, or ring beside it, which leaves room for one more row. order picks the row order: sender (the default) keeps yours, status puts failed rows first, then active, pending and done, your order inside each group. An update that changes only rows' progress or value is a low-priority (coalescable) push; a status, label or row-count change goes out at once. Once every row is done the server ends the activity a few seconds later (with auto_end: false it stays open until you end it); a failed row is never done. One button (url_action) fits under the rows. progress (the mean over the rows: done 1, pending 0, otherwise the row's progress or 0) and state (\"3 of 7\", the done count) are filled by the server, which is what older app builds show on the generic card."
+      description: "A list of 1-8 rows, each with its own status (active, pending, done or failed), an optional progress and a short value, e.g. downloads in a queue or parallel CI jobs. Rows are replaced wholesale on each update. row_progress picks how the Lock Screen draws a row's progress: bar (the default) under each row, or ring beside it, which leaves room for one more row. order picks the row order: sender (the default) keeps yours, status puts failed rows first, then active, pending and done, your order inside each group. An update that changes only rows' progress or value is a low-priority (coalescable) push; a status, label or row-count change goes out at once. Once every row is done the server ends the activity a few seconds later (with auto_end: false it stays open until you end it); a failed row is never done. Up to two buttons (url_action and secondary_url_action) fit under the rows, and they take Lock Screen rows. progress (the mean over the rows: done 1, pending 0, otherwise the row's progress or 0) and state (\"3 of 7\", the done count) are filled by the server, which is what older app builds show on the generic card."
       properties:
         accent_color:
           description: "Accent color: named color or hex (#RRGGBB / #RRGGBBAA)."
@@ -7311,7 +7311,7 @@ components:
             - array
             - "null"
         checks:
-          description: "Template status only: 1 to 20 checks, kept in the order sent. Clients draw one mark per check for its severity, with no label; the labels are read by VoiceOver and TalkBack and shown on the app's detail screen. Set stale_after with checks, so a source that stops reporting shows as stale instead of as its last state. On any other template it is a 422 widget.content_invalid, and a PATCH that moves a widget holding checks to another template is refused unless the same PATCH clears them (null). On PATCH an array replaces the stored checks, null clears them and a field left out keeps them; an empty array is stored as absent."
+          description: "Template status only: 1 to 20 checks, kept in the order sent. Clients draw one mark per check for its severity, with no label; the labels are read by VoiceOver and TalkBack and shown on the app's detail screen. Set stale_after with checks, so a source that stops reporting shows as stale instead of as its last state. Keep sending the top-level label and severity (the worst check's) with checks: app versions released before checks draw only those, so a widget with checks alone is empty there. On any other template it is a 422 widget.content_invalid, and a PATCH that moves a widget holding checks to another template is refused unless the same PATCH clears them (null). On PATCH an array replaces the stored checks, null clears them and a field left out keeps them; an empty array is stored as absent."
           items:
             $ref: "#/components/schemas/WidgetCheck"
           maxItems: 20
