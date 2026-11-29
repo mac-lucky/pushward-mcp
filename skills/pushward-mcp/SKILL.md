@@ -221,7 +221,8 @@ end_activity {"slug": "agent-auth-refactor",
 
 `end_activity` merges `content_json` onto the stored content and ignores `reason` when
 `content_json` is given, so put the final text in its `state`. `reason` alone only replaces the
-status text.
+status text, and not on `checklist`, `queue` or `code` cards: there the server writes the final
+state itself.
 
 - Make the slug from the task (`agent-<repo>-<task>`) so a retry updates the same card instead
   of starting a second one.
@@ -238,7 +239,8 @@ status text.
   description of the `content_json` argument of `update_activity` lists every template's fields, and
   `get_pushward_docs {"kind": "full", "section": "Gauge Template"}` has the details for one
   template. A `gauge` takes up to 4 `thresholds`; a single one inside the range is drawn as the
-  target next to the value, so leave it out of `state`.
+  target next to the value, so leave it out of `state`. Builds before iOS 1.34.0 and Android
+  1.8.0 ignore `thresholds` and show no target.
 
 Jobs that run side by side (a CI matrix, a download queue) fit one `queue` card: 1 to 8
 `rows`, each a `label` with a `status` (`active`, `pending`, `done` or `failed`) and an
@@ -253,12 +255,16 @@ update_activity {"slug": "agent-ci-matrix", "state": "ongoing",
 
 A code the user types in somewhere else goes on a `code` card: `code` is up to 16 characters,
 `qr` adds a QR code on the Lock Screen, and with an `end_date` the card counts down and the
-server ends it at that time. `"sensitive": true` shows dots while the phone is locked and keeps
-the code out of the alert and off the watch. It is not encryption: the code still passes
-through the server and Apple, so a password does not belong there. Neither card records an
-answer, so there is nothing to `wait_for_answer` on. Both need PushWard iOS 1.34.0 or Android
-1.8.0; older builds show a plain card instead: the code (the subtitle when it is sensitive), or
-the queue's "3 of 7".
+server ends it at that time. With `"sensitive": true` only the PushWard app and the Mac notch
+show the code: the Lock Screen shows dots, the Dynamic Island never shows it, Android hides the
+whole card while the phone is locked, and it never reaches the watch or any alert. It is not
+encryption: the code still passes through the server and Apple, so a password does not belong
+there. Send `sensitive` with every update of a private code: a card that was deleted and
+created again, or moved to another template and back, starts without it. A new `code` drops
+the stored `qr` and `end_date` unless the same update sends them, so send both with every new
+code that has them. Neither card records an answer, so there is nothing to `wait_for_answer`
+on. Both need PushWard iOS 1.34.0 or Android 1.8.0; older builds show a plain card instead:
+the code (the subtitle when it is sensitive), or the queue's "3 of 7".
 
 ```
 update_activity {"slug": "agent-locker-pickup", "state": "ongoing",
@@ -285,8 +291,10 @@ create_widget {"slug": "agent-builds", "name": "Builds", "content_json": "{\"tem
 
 `segments` (2 to 10) cuts a `progress` bar or a `gauge` ring into that many parts. A `status`
 widget can carry `checks`, up to 20 `{label, severity}` pairs drawn as one mark each; the
-labels are read aloud and listed in the app. Give it a `stale_after`, so a source that stops
-reporting shows as stale rather than green. Both keys are refused on other templates, and
+labels are read aloud and listed in the app. Keep sending the top-level `label` and the worst
+`severity` next to them: app builds from before `checks` draw only those. Give it a
+`stale_after`, so a source that stops reporting shows as stale rather than green. Both keys
+are refused on other templates, and
 moving a widget to another template means sending them as `null` in the same update.
 
 ```
