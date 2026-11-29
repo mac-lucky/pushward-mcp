@@ -149,8 +149,10 @@ Screen.
 - **Pick the right template.** Thirteen templates, each with a distinct layout:
   `generic` (progress for builds/downloads/deploys), `timer` (also accepted as
   `countdown`: counts down to a deadline with automatic warning/completion
-  pushes, or up from a start time, and pauses either way), `steps` (CI/CD multi-stage
-  matrix), `alert` (severity-based monitoring with deep links), `gauge`
+  pushes, or up from a start time, and pauses either way), `steps` (an ordered
+  pipeline of stages, such as lint, test, deploy; `step_rows` counts the parallel
+  jobs inside a stage; every app build draws it), `alert` (severity-based
+  monitoring with deep links), `gauge`
   (numeric value within min/max, progress auto-computed server-side, with up
   to 4 `thresholds`: a single one in range is drawn as the target), `timeline`
   (real-time sparkline; each push appends a data point and the server keeps the
@@ -165,9 +167,11 @@ Screen.
   (a short list of 1-8 items a person ticks off from the card, such as a
   packing or pre-flight list; not for a decision, which is what `approval` is
   for), `code` (one code to type in or show, such as a locker pickup or a
-  sign-in code, optionally with a QR code and an expiry), `queue` (1-8 rows
-  that each carry their own status and progress, such as parallel jobs or a
-  download queue). Always set `content.template`.
+  sign-in code, optionally with a QR code and an expiry), `queue` (1-8 named
+  jobs or downloads side by side, each with its own status and progress, so a
+  failed one stays visible; needs iOS 1.34.0 or Android 1.8.0, and older builds
+  show only "N of M", so stay on `steps` for CI when old builds matter). Always
+  set `content.template`.
 - **Images are fetched by the device, not the server.** `content.image_url` is
   accepted on `generic`, `steps` and `media` only (anything else is a `422`), and the
   phone downloads it itself - a LAN or Tailscale host renders nothing at all.
