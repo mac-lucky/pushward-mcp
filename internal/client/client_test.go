@@ -808,7 +808,7 @@ func TestRelayClient_PostWebhook(t *testing.T) {
 	defer srv.Close()
 
 	c := NewRelayClient(srv.URL, "relay-tok")
-	raw, err := c.PostWebhook(context.Background(), "github-actions", map[string]string{"event": "push"})
+	raw, err := c.PostWebhook(context.Background(), "github-actions", map[string]string{"event": "push"}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -825,7 +825,7 @@ func TestRelayClient_PostWebhook_ServerError(t *testing.T) {
 	defer srv.Close()
 
 	c := NewRelayClient(srv.URL, "tok")
-	_, err := c.PostWebhook(context.Background(), "sabnzbd", map[string]string{})
+	_, err := c.PostWebhook(context.Background(), "sabnzbd", map[string]string{}, nil)
 	if err == nil {
 		t.Fatal("expected error for 502 response")
 	}

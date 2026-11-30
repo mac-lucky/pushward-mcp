@@ -984,6 +984,8 @@ func TestHandleRelayUniversal_PostsToRoot(t *testing.T) {
 		{"every override", map[string]any{"payload_json": payload, "source": "my-app-2", "channels": "notification", "priority": 8, "level": "passive"},
 			"channels=notification&level=passive&priority=8&source=my-app-2"},
 		{"priority zero is sent", map[string]any{"payload_json": payload, "priority": 0}, "priority=0"},
+		{"ack and retract", map[string]any{"payload_json": payload, "ack": true, "ack_repeat": 60, "ack_expire": 7200, "retract": false},
+			"ack=true&ack_expire=7200&ack_repeat=60&retract=false"},
 		{"activity at time-sensitive", map[string]any{"payload_json": payload, "channels": "activity", "level": "time-sensitive"}, "channels=activity&level=time-sensitive"},
 		{"empty strings dropped", map[string]any{"payload_json": payload, "source": "", "channels": "", "level": ""}, ""},
 	}

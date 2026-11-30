@@ -371,8 +371,11 @@ When the task is building an integration rather than notifying the user, ground 
 `integration`, `live-activity`, `relay-provider`, `email`). The `test_activity_lifecycle`,
 `test_notification` and `test_health` tools exercise the real API in one call. A local stdio
 server also has `relay_<provider>` tools and `relay_universal` for replaying webhooks through
-the relay; the hosted server does not. For shell scripts and CI, point the user at the
-`pushward` CLI instead of hand-written HTTP.
+the relay; the hosted server does not. Both take the relay's URL overrides as optional
+arguments (`channels`, `priority`, `level`, `ack`, `ack_repeat`, `ack_expire`, `retract`), plus
+`template` (`queue`, iOS 1.34.0 or Android 1.8.0) on `relay_gitea` and `relay_proxmox` and
+`widget` (a status widget slug) on `relay_uptimekuma`, `relay_gatus` and `relay_argocd`. For
+shell scripts and CI, point the user at the `pushward` CLI instead of hand-written HTTP.
 
 ## Be careful with
 

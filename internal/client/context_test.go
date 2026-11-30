@@ -55,7 +55,7 @@ func TestRelayClient_IgnoresContextToken(t *testing.T) {
 	got := captureAuth(t, func(ctx context.Context, base string) error {
 		c := NewRelayClient(base, "relay-token")
 		ctx = ContextWithToken(ctx, "user-hlk-token")
-		_, err := c.PostWebhook(ctx, "sonarr", map[string]any{"x": 1})
+		_, err := c.PostWebhook(ctx, "sonarr", map[string]any{"x": 1}, nil)
 		return err
 	})
 	if got != "Bearer relay-token" {
@@ -233,7 +233,7 @@ func TestDoJSON_RemoteModeLogsWithheldDetail(t *testing.T) {
 func TestRelayClient_RejectsBadProvider(t *testing.T) {
 	c := NewRelayClient("https://relay.example", "t")
 	for _, bad := range []string{"../etc/passwd", "a/b", "Bad Provider", "", "evil.com/path"} {
-		if _, err := c.PostWebhook(context.Background(), bad, nil); err == nil {
+		if _, err := c.PostWebhook(context.Background(), bad, nil, nil); err == nil {
 			t.Fatalf("expected rejection for provider %q", bad)
 		}
 	}

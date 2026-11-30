@@ -6,12 +6,77 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"net/url"
+	"strconv"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 
 	"github.com/mac-lucky/pushward-mcp/internal/client"
 )
+
+// relayRootQueryOptions are the query parameters the relay root (POST /)
+// declares, as relay_universal's args; an option added after them replaces one.
+func relayRootQueryOptions() []mcp.ToolOption {
+	return []mcp.ToolOption{
+		mcp.WithBoolean("ack",
+			mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+		),
+		mcp.WithNumber("ack_expire",
+			mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+		),
+		mcp.WithNumber("ack_repeat",
+			mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+		),
+		mcp.WithString("channels",
+			mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+		),
+		mcp.WithString("level",
+			mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+			mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+		),
+		mcp.WithNumber("priority",
+			mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+		),
+		mcp.WithBoolean("retract",
+			mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+		),
+		mcp.WithString("source",
+			mcp.Description("Names the sending service for the universal route: its notifications are grouped under it, and one with no title of its own is titled after it"),
+		),
+	}
+}
+
+// relayRootQuery puts the root's query args the caller set on the URL; the
+// relay checks each value and names a bad one in its 400.
+func relayRootQuery(req mcp.CallToolRequest) url.Values {
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
+	if v := req.GetString("source", ""); v != "" {
+		q.Set("source", v)
+	}
+	return q
+}
 
 func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 
@@ -31,6 +96,31 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("revision",
 				mcp.Description("revision"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
+			mcp.WithString("widget",
+				mcp.Description("Slug of a status widget that also gets one mark per check at the severity of its last event. channels does not hold it back."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayArgocd(ctx, req, relay)
@@ -44,6 +134,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("payload_json",
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for backrest"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -66,6 +178,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			),
 			mcp.WithString("version",
 				mcp.Description("version"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -98,6 +232,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("url",
 				mcp.Description("url"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayChangedetection(ctx, req, relay)
@@ -111,6 +267,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("payload_json",
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for forgejo"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -140,6 +318,31 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("status",
 				mcp.Description("status"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
+			mcp.WithString("widget",
+				mcp.Description("Slug of a status widget that also gets one mark per check at the severity of its last event. channels does not hold it back."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayGatus(ctx, req, relay)
@@ -153,6 +356,32 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("payload_json",
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for gitea"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
+			mcp.WithString("template",
+				mcp.Description("queue draws the card as a queue, one row per job or guest, instead of steps. Needs PushWard 1.34.0 on iOS or 1.8.0 on Android."),
+				mcp.Enum("queue"),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -168,6 +397,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for grafana"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayGrafana(ctx, req, relay)
@@ -181,6 +432,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("payload_json",
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for jellyfin"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -196,6 +469,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for komodo"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayKomodo(ctx, req, relay)
@@ -209,6 +504,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("payload_json",
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for overseerr"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -244,6 +561,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("title",
 				mcp.Description("title"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayPaperless(ctx, req, relay)
@@ -257,6 +596,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("payload_json",
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for prowlarr"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -286,6 +647,32 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("type",
 				mcp.Description("type"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
+			mcp.WithString("template",
+				mcp.Description("queue draws the card as a queue, one row per job or guest, instead of steps. Needs PushWard 1.34.0 on iOS or 1.8.0 on Android."),
+				mcp.Enum("queue"),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayProxmox(ctx, req, relay)
@@ -300,6 +687,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for radarr"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayRadarr(ctx, req, relay)
@@ -313,6 +722,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("payload_json",
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for sonarr"),
+			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -336,6 +767,28 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			mcp.WithString("version",
 				mcp.Description("version"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayUnmanic(ctx, req, relay)
@@ -350,6 +803,31 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 				mcp.Required(),
 				mcp.Description("Full webhook JSON payload for uptimekuma"),
 			),
+			mcp.WithBoolean("ack",
+				mcp.Description("true makes an alert's push repeat until someone acknowledges it or ack_expire runs out; the resolve stops it. Grafana, Uptime Kuma, Gatus, Komodo, TrueNAS and universal-route alerts. Not with level=passive."),
+			),
+			mcp.WithNumber("ack_expire",
+				mcp.Description("Seconds an acknowledged alert keeps repeating while nobody acknowledges it, default 3600. Needs ack=true. (min: 60, max: 10800)"),
+			),
+			mcp.WithNumber("ack_repeat",
+				mcp.Description("Seconds between the repeats of an acknowledged alert, default 300. Needs ack=true. (min: 30, max: 3600)"),
+			),
+			mcp.WithString("channels",
+				mcp.Description("Comma-separated delivery surfaces the request may use, activity and notification (default both). With notification alone no Live Activity is created or updated; with activity alone no push notification is sent."),
+			),
+			mcp.WithString("level",
+				mcp.Description("Interruption level of every notification the request sends: passive (0), active (1), time-sensitive (2) or critical (3)."),
+				mcp.Enum("0", "1", "2", "3", "active", "critical", "passive", "time-sensitive"),
+			),
+			mcp.WithNumber("priority",
+				mcp.Description("Priority of the Live Activity the request creates, instead of the provider's configured one. (min: 0, max: 10)"),
+			),
+			mcp.WithBoolean("retract",
+				mcp.Description("true takes a resolved alert's push back off the devices instead of sending a Resolved push over it. When the retract fails or reaches no device, the Resolved push goes out as usual."),
+			),
+			mcp.WithString("widget",
+				mcp.Description("Slug of a status widget that also gets one mark per check at the severity of its last event. channels does not hold it back."),
+			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handleRelayUptimekuma(ctx, req, relay)
@@ -358,6 +836,33 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 }
 
 func handleRelayArgocd(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
+	if v := req.GetString("widget", ""); v != "" {
+		q.Set("widget", v)
+	}
 	body := map[string]any{}
 	if v := req.GetString("app", ""); v != "" {
 		body["app"] = v
@@ -371,7 +876,7 @@ func handleRelayArgocd(ctx context.Context, req mcp.CallToolRequest, relay *clie
 	if v := req.GetString("revision", ""); v != "" {
 		body["revision"] = v
 	}
-	raw, err := relay.PostWebhook(ctx, "argocd", body)
+	raw, err := relay.PostWebhook(ctx, "argocd", body, q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -379,6 +884,30 @@ func handleRelayArgocd(ctx context.Context, req mcp.CallToolRequest, relay *clie
 }
 
 func handleRelayBackrest(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -386,7 +915,7 @@ func handleRelayBackrest(ctx context.Context, req mcp.CallToolRequest, relay *cl
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "backrest", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "backrest", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -394,6 +923,30 @@ func handleRelayBackrest(ctx context.Context, req mcp.CallToolRequest, relay *cl
 }
 
 func handleRelayBazarr(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	body := map[string]any{}
 	if v := req.GetString("message", ""); v != "" {
 		body["message"] = v
@@ -407,7 +960,7 @@ func handleRelayBazarr(ctx context.Context, req mcp.CallToolRequest, relay *clie
 	if v := req.GetString("version", ""); v != "" {
 		body["version"] = v
 	}
-	raw, err := relay.PostWebhook(ctx, "bazarr", body)
+	raw, err := relay.PostWebhook(ctx, "bazarr", body, q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -415,6 +968,30 @@ func handleRelayBazarr(ctx context.Context, req mcp.CallToolRequest, relay *clie
 }
 
 func handleRelayChangedetection(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	body := map[string]any{}
 	if v := req.GetString("diff_url", ""); v != "" {
 		body["diff_url"] = v
@@ -437,7 +1014,7 @@ func handleRelayChangedetection(ctx context.Context, req mcp.CallToolRequest, re
 	if v := req.GetString("url", ""); v != "" {
 		body["url"] = v
 	}
-	raw, err := relay.PostWebhook(ctx, "changedetection", body)
+	raw, err := relay.PostWebhook(ctx, "changedetection", body, q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -445,6 +1022,30 @@ func handleRelayChangedetection(ctx context.Context, req mcp.CallToolRequest, re
 }
 
 func handleRelayForgejo(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -452,7 +1053,7 @@ func handleRelayForgejo(ctx context.Context, req mcp.CallToolRequest, relay *cli
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "forgejo", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "forgejo", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -460,6 +1061,33 @@ func handleRelayForgejo(ctx context.Context, req mcp.CallToolRequest, relay *cli
 }
 
 func handleRelayGatus(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
+	if v := req.GetString("widget", ""); v != "" {
+		q.Set("widget", v)
+	}
 	body := map[string]any{}
 	if v := req.GetString("alert_description", ""); v != "" {
 		body["alert_description"] = v
@@ -479,7 +1107,7 @@ func handleRelayGatus(ctx context.Context, req mcp.CallToolRequest, relay *clien
 	if v := req.GetString("status", ""); v != "" {
 		body["status"] = v
 	}
-	raw, err := relay.PostWebhook(ctx, "gatus", body)
+	raw, err := relay.PostWebhook(ctx, "gatus", body, q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -487,6 +1115,33 @@ func handleRelayGatus(ctx context.Context, req mcp.CallToolRequest, relay *clien
 }
 
 func handleRelayGitea(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
+	if v := req.GetString("template", ""); v != "" {
+		q.Set("template", v)
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -494,7 +1149,7 @@ func handleRelayGitea(ctx context.Context, req mcp.CallToolRequest, relay *clien
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "gitea", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "gitea", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -502,6 +1157,30 @@ func handleRelayGitea(ctx context.Context, req mcp.CallToolRequest, relay *clien
 }
 
 func handleRelayGrafana(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -509,7 +1188,7 @@ func handleRelayGrafana(ctx context.Context, req mcp.CallToolRequest, relay *cli
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "grafana", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "grafana", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -517,6 +1196,30 @@ func handleRelayGrafana(ctx context.Context, req mcp.CallToolRequest, relay *cli
 }
 
 func handleRelayJellyfin(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -524,7 +1227,7 @@ func handleRelayJellyfin(ctx context.Context, req mcp.CallToolRequest, relay *cl
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "jellyfin", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "jellyfin", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -532,6 +1235,30 @@ func handleRelayJellyfin(ctx context.Context, req mcp.CallToolRequest, relay *cl
 }
 
 func handleRelayKomodo(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -539,7 +1266,7 @@ func handleRelayKomodo(ctx context.Context, req mcp.CallToolRequest, relay *clie
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "komodo", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "komodo", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -547,6 +1274,30 @@ func handleRelayKomodo(ctx context.Context, req mcp.CallToolRequest, relay *clie
 }
 
 func handleRelayOverseerr(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -554,7 +1305,7 @@ func handleRelayOverseerr(ctx context.Context, req mcp.CallToolRequest, relay *c
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "overseerr", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "overseerr", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -562,6 +1313,30 @@ func handleRelayOverseerr(ctx context.Context, req mcp.CallToolRequest, relay *c
 }
 
 func handleRelayPaperless(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	body := map[string]any{}
 	if v := req.GetString("correspondent", ""); v != "" {
 		body["correspondent"] = v
@@ -587,7 +1362,7 @@ func handleRelayPaperless(ctx context.Context, req mcp.CallToolRequest, relay *c
 	if v := req.GetString("title", ""); v != "" {
 		body["title"] = v
 	}
-	raw, err := relay.PostWebhook(ctx, "paperless", body)
+	raw, err := relay.PostWebhook(ctx, "paperless", body, q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -595,6 +1370,30 @@ func handleRelayPaperless(ctx context.Context, req mcp.CallToolRequest, relay *c
 }
 
 func handleRelayProwlarr(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -602,7 +1401,7 @@ func handleRelayProwlarr(ctx context.Context, req mcp.CallToolRequest, relay *cl
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "prowlarr", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "prowlarr", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -610,6 +1409,33 @@ func handleRelayProwlarr(ctx context.Context, req mcp.CallToolRequest, relay *cl
 }
 
 func handleRelayProxmox(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
+	if v := req.GetString("template", ""); v != "" {
+		q.Set("template", v)
+	}
 	body := map[string]any{}
 	if v := req.GetString("hostname", ""); v != "" {
 		body["hostname"] = v
@@ -629,7 +1455,7 @@ func handleRelayProxmox(ctx context.Context, req mcp.CallToolRequest, relay *cli
 	if v := req.GetString("type", ""); v != "" {
 		body["type"] = v
 	}
-	raw, err := relay.PostWebhook(ctx, "proxmox", body)
+	raw, err := relay.PostWebhook(ctx, "proxmox", body, q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -637,6 +1463,30 @@ func handleRelayProxmox(ctx context.Context, req mcp.CallToolRequest, relay *cli
 }
 
 func handleRelayRadarr(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -644,7 +1494,7 @@ func handleRelayRadarr(ctx context.Context, req mcp.CallToolRequest, relay *clie
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "radarr", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "radarr", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -652,6 +1502,30 @@ func handleRelayRadarr(ctx context.Context, req mcp.CallToolRequest, relay *clie
 }
 
 func handleRelaySonarr(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -659,7 +1533,7 @@ func handleRelaySonarr(ctx context.Context, req mcp.CallToolRequest, relay *clie
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "sonarr", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "sonarr", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -667,6 +1541,30 @@ func handleRelaySonarr(ctx context.Context, req mcp.CallToolRequest, relay *clie
 }
 
 func handleRelayUnmanic(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
 	body := map[string]any{}
 	if v := req.GetString("message", ""); v != "" {
 		body["message"] = v
@@ -680,7 +1578,7 @@ func handleRelayUnmanic(ctx context.Context, req mcp.CallToolRequest, relay *cli
 	if v := req.GetString("version", ""); v != "" {
 		body["version"] = v
 	}
-	raw, err := relay.PostWebhook(ctx, "unmanic", body)
+	raw, err := relay.PostWebhook(ctx, "unmanic", body, q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
@@ -688,6 +1586,33 @@ func handleRelayUnmanic(ctx context.Context, req mcp.CallToolRequest, relay *cli
 }
 
 func handleRelayUptimekuma(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	q := url.Values{}
+	if v, err := req.RequireBool("ack"); err == nil {
+		q.Set("ack", strconv.FormatBool(v))
+	}
+	if v := req.GetFloat("ack_expire", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_expire", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetFloat("ack_repeat", math.NaN()); !math.IsNaN(v) {
+		q.Set("ack_repeat", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v := req.GetString("channels", ""); v != "" {
+		q.Set("channels", v)
+	}
+	if v := req.GetString("level", ""); v != "" {
+		q.Set("level", v)
+	}
+	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
+		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	if v, err := req.RequireBool("retract"); err == nil {
+		q.Set("retract", strconv.FormatBool(v))
+	}
+	if v := req.GetString("widget", ""); v != "" {
+		q.Set("widget", v)
+	}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -695,7 +1620,7 @@ func handleRelayUptimekuma(ctx context.Context, req mcp.CallToolRequest, relay *
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, "uptimekuma", json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, "uptimekuma", json.RawMessage(payloadStr), q)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

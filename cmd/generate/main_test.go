@@ -290,7 +290,7 @@ func TestDeterministicOutput(t *testing.T) {
 		relayTools := buildRelayTools(relaySpec)
 
 		apiOut := renderTemplate(apiToolsTemplate, apiTools)
-		relayOut := renderTemplate(relayToolsTemplate, relayTools)
+		relayOut := renderTemplate(relayToolsTemplate, relayGen{Tools: relayTools})
 		return apiOut, relayOut
 	}
 
@@ -961,6 +961,74 @@ func TestActivityImageFieldParity(t *testing.T) {
 			t.Errorf("%s gained %q but the widget content_json description documents no images", widgetContentSchema, name)
 		}
 	}
+}
+
+// A relay operation's query parameters become optional tool args next to its
+// body fields, typed from their schema, with the bounds and enum carried over.
+func TestBuildRelayTools_QueryParams(t *testing.T) {
+	spec := parseSpecJSON([]byte(`{"paths": {"/argocd": {"post": {
+		"operationId": "post-argocd-webhook", "summary": "Receive ArgoCD sync webhook",
+		"parameters": [
+			{"name": "template", "in": "query", "description": "queue draws a queue", "schema": {"type": "string", "enum": ["queue"]}},
+			{"name": "priority", "in": "query", "description": "Priority", "schema": {"type": "integer", "minimum": 0, "maximum": 10}},
+			{"name": "ack", "in": "query", "description": "Repeat", "schema": {"type": "boolean"}},
+			{"name": "X-Trace", "in": "header", "schema": {"type": "string"}}
+		],
+		"requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {"app": {"type": "string"}}}}}}
+	}}}}`), "relay")
+	tools := buildRelayTools(spec)
+	if len(tools) != 1 {
+		t.Fatalf("got %d tools, want 1", len(tools))
+	}
+	tl := tools[0]
+	if len(tl.Params) != 1 || tl.Params[0].Name != "app" {
+		t.Errorf("body params = %+v, want only app", tl.Params)
+	}
+	got := map[string]paramDef{}
+	for _, p := range tl.QueryParams {
+		got[p.Name] = p
+	}
+	if len(got) != 3 {
+		t.Fatalf("query params = %+v, want ack, priority, template (no header)", tl.QueryParams)
+	}
+	if p := got["template"]; p.MCPType != "String" || len(p.Enum) != 1 || p.Enum[0] != "queue" || p.Required {
+		t.Errorf("template = %+v, want an optional string enum [queue]", p)
+	}
+	if p := got["priority"]; p.MCPType != "Number" || p.Desc != "Priority (min: 0, max: 10)" {
+		t.Errorf("priority = %+v, want a number with its bounds", p)
+	}
+	if p := got["ack"]; p.MCPType != "Boolean" || p.Desc != "Repeat" {
+		t.Errorf("ack = %+v, want a boolean", p)
+	}
+	out := string(renderTemplate(relayToolsTemplate, relayGen{Tools: tools}))
+	for _, want := range []string{`q.Set("ack", strconv.FormatBool(v))`, `q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))`, `relay.PostWebhook(ctx, "argocd", body, q)`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated relay tools lack %s", want)
+		}
+	}
+}
+
+func TestRelayArgCollisions(t *testing.T) {
+	tools := []toolDef{
+		{Name: "relay_komodo", Params: []paramDef{{Name: "level"}}, QueryParams: []paramDef{{Name: "level"}, {Name: "ack"}}},
+		{Name: "relay_sonarr", PayloadJSON: true, QueryParams: []paramDef{{Name: "level"}, {Name: "payload_json"}}},
+	}
+	got := relayArgCollisions(tools)
+	if len(got) != 2 || got[0] != "relay_komodo.level" || got[1] != "relay_sonarr.payload_json" {
+		t.Errorf("relayArgCollisions = %v, want [relay_komodo.level relay_sonarr.payload_json]", got)
+	}
+	if got := relayArgCollisions(buildRelayTools(parseSpecJSON(mustRead(t, filepath.Join(repoRoot(t), "relay-openapi.json")), "relay"))); len(got) != 0 {
+		t.Errorf("committed relay spec has colliding args %v", got)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func TestBuildRelayTools_ExpectedSet(t *testing.T) {

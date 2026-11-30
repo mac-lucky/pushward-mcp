@@ -31,12 +31,13 @@ func NewRelayClient(baseURL, token string) *RelayClient {
 	return &RelayClient{NewBase(baseURL, token)}
 }
 
-// PostWebhook sends a webhook payload to a relay provider endpoint.
-func (c *RelayClient) PostWebhook(ctx context.Context, provider string, body any) (json.RawMessage, error) {
+// PostWebhook sends a webhook payload to a relay provider endpoint, with q
+// (the relay's URL overrides, may be nil) as the query string.
+func (c *RelayClient) PostWebhook(ctx context.Context, provider string, body any, q url.Values) (json.RawMessage, error) {
 	if !relayProviderPattern.MatchString(provider) {
 		return nil, fmt.Errorf("invalid relay provider %q", provider)
 	}
-	raw, _, err := c.DoJSON(ctx, http.MethodPost, "/"+provider, body)
+	raw, _, err := c.DoJSON(ctx, http.MethodPost, withQuery("/"+provider, q), body)
 	return raw, err
 }
 

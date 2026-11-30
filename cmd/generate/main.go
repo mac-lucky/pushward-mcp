@@ -45,8 +45,10 @@ type operation struct {
 }
 
 type parameter struct {
-	Name string `json:"name" yaml:"name"`
-	In   string `json:"in" yaml:"in"`
+	Name   string    `json:"name" yaml:"name"`
+	In     string    `json:"in" yaml:"in"`
+	Desc   string    `json:"description" yaml:"description"`
+	Schema schemaObj `json:"schema" yaml:"schema"`
 }
 
 type requestBody struct {
@@ -103,8 +105,9 @@ type toolDef struct {
 	ContentJSON bool   // true if body is passed as a single content_json string
 	ContentDesc string // description for the content_json param (widget vs activity, POST vs PATCH)
 	IsRelay     bool
-	Provider    string // relay provider name
-	PayloadJSON bool   // relay: entire body as payload_json
+	Provider    string     // relay provider name
+	PayloadJSON bool       // relay: entire body as payload_json
+	QueryParams []paramDef // relay: the operation's query parameters, sent on the URL
 }
 
 type paramDef struct {
@@ -195,11 +198,16 @@ func main() {
 
 	relayData := loadSpec(useLocal, relaySpecURL, filepath.Join(rootDir, "relay-openapi.json"))
 	relaySpec := parseSpecJSON(relayData, "relay")
-	relayTools := buildRelayTools(relaySpec)
+	relay := buildRelayGen(relaySpec)
+	relayTools := relay.Tools
+	if clash := relayArgCollisions(relayTools); len(clash) > 0 {
+		fmt.Fprintf(os.Stderr, "relay query parameters %v share a name with a body field of the same tool\n", clash)
+		os.Exit(1)
+	}
 
 	// Generate files
 	writeGenFile(filepath.Join(outDir, "api_gen.go"), apiToolsTemplate, apiTools)
-	writeGenFile(filepath.Join(outDir, "relay_gen.go"), relayToolsTemplate, relayTools)
+	writeGenFile(filepath.Join(outDir, "relay_gen.go"), relayToolsTemplate, relay)
 
 	// Refresh the reference docs embedded into the binary and served by the
 	// get_pushward_docs tool. Additive to tool generation. best-practices.md is
@@ -1089,12 +1097,60 @@ func buildRelayTools(spec *openAPISpec) []toolDef {
 				}
 			}
 
+			t.QueryParams = queryParamDefs(spec, op)
+
 			tools = append(tools, t)
 		}
 	}
 
 	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
 	return tools
+}
+
+// queryParamDefs turns an operation's query parameters (the relay's URL
+// overrides: channels, priority, ack, template, widget, ...) into tool args, by
+// way of a flat schema so they map the way flat body fields do.
+func queryParamDefs(spec *openAPISpec, op operation) []paramDef {
+	query := schemaObj{Properties: map[string]schemaObj{}}
+	for _, p := range op.Parameters {
+		if p.In != "query" {
+			continue
+		}
+		s := p.Schema
+		s.Desc = firstNonEmpty(p.Desc, s.Desc)
+		query.Properties[p.Name] = s
+	}
+	return schemaToParams(spec, query, false)
+}
+
+// relayGen is the relay template's input: the provider tools, and the query
+// args of the root route (POST /) that the hand-written relay_universal takes.
+type relayGen struct {
+	Tools []toolDef
+	Root  []paramDef
+}
+
+func buildRelayGen(spec *openAPISpec) relayGen {
+	return relayGen{Tools: buildRelayTools(spec), Root: queryParamDefs(spec, spec.Paths["/"]["post"])}
+}
+
+// relayArgCollisions returns "tool.arg" for every query parameter whose name a
+// body field or payload_json already takes as a tool arg: one arg cannot feed
+// both the body and the URL.
+func relayArgCollisions(tools []toolDef) []string {
+	var out []string
+	for _, t := range tools {
+		taken := map[string]bool{"payload_json": t.PayloadJSON}
+		for _, p := range t.Params {
+			taken[p.Name] = true
+		}
+		for _, p := range t.QueryParams {
+			if taken[p.Name] {
+				out = append(out, t.Name+"."+p.Name)
+			}
+		}
+	}
+	return out
 }
 
 // ---------- template rendering ----------
@@ -1131,6 +1187,21 @@ var funcMap = template.FuncMap{
 			quoted[i] = fmt.Sprintf("%q", e)
 		}
 		return strings.Join(quoted, ", ")
+	},
+	// A spec without numeric or boolean query params must not import strconv unused.
+	"needsStrconv": func(g relayGen) bool {
+		lists := [][]paramDef{g.Root}
+		for _, t := range g.Tools {
+			lists = append(lists, t.QueryParams)
+		}
+		for _, l := range lists {
+			for _, p := range l {
+				if p.MCPType != "String" {
+					return true
+				}
+			}
+		}
+		return false
 	},
 	"allParams": func(t toolDef) []paramDef {
 		return append(slices.Clone(t.PathParams), t.Params...)
@@ -1469,6 +1540,10 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"net/url"
+{{- if needsStrconv . }}
+	"strconv"
+{{- end }}
 
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
@@ -1476,8 +1551,51 @@ import (
 	"github.com/mac-lucky/pushward-mcp/internal/client"
 )
 
-func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
+{{ define "queryOptions" -}}
 {{- range . }}
+			mcp.With{{ .MCPType }}({{ quote .Name }},
+				mcp.Description({{ quote .Desc }}),
+{{- if hasEnum . }}
+				mcp.Enum({{ enumList . }}),
+{{- end }}
+			),
+{{- end }}
+{{- end }}
+{{ define "queryValues" -}}
+	q := url.Values{}
+{{- range . }}
+{{- if eq .MCPType "String" }}
+	if v := req.GetString({{ quote .Name }}, ""); v != "" {
+		q.Set({{ quote .Name }}, v)
+	}
+{{- else if eq .MCPType "Number" }}
+	if v := req.GetFloat({{ quote .Name }}, math.NaN()); !math.IsNaN(v) {
+		q.Set({{ quote .Name }}, strconv.FormatFloat(v, 'f', -1, 64))
+	}
+{{- else if eq .MCPType "Boolean" }}
+	if v, err := req.RequireBool({{ quote .Name }}); err == nil {
+		q.Set({{ quote .Name }}, strconv.FormatBool(v))
+	}
+{{- end }}
+{{- end }}
+{{- end }}
+// relayRootQueryOptions are the query parameters the relay root (POST /)
+// declares, as relay_universal's args; an option added after them replaces one.
+func relayRootQueryOptions() []mcp.ToolOption {
+	return []mcp.ToolOption{
+{{- template "queryOptions" .Root }}
+	}
+}
+
+// relayRootQuery puts the root's query args the caller set on the URL; the
+// relay checks each value and names a bad one in its 400.
+func relayRootQuery(req mcp.CallToolRequest) url.Values {
+{{ template "queryValues" .Root }}
+	return q
+}
+
+func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
+{{- range .Tools }}
 
 	// {{ .Name }}
 	s.AddTool(
@@ -1501,6 +1619,7 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 			),
 {{- end }}
 {{- end }}
+{{- template "queryOptions" .QueryParams }}
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return handle{{ .FuncName }}(ctx, req, relay)
@@ -1508,8 +1627,11 @@ func registerRelayTools(s *mcpserver.MCPServer, relay *client.RelayClient) {
 	)
 {{- end }}
 }
-{{ range . }}
+{{ range .Tools }}
 func handle{{ .FuncName }}(ctx context.Context, req mcp.CallToolRequest, relay *client.RelayClient) (*mcp.CallToolResult, error) {
+	// Only what the caller set goes on the URL; the relay checks each value
+	// and names a bad one in its 400.
+	{{ template "queryValues" .QueryParams }}
 {{- if .PayloadJSON }}
 	payloadStr, err := req.RequireString("payload_json")
 	if err != nil {
@@ -1518,7 +1640,7 @@ func handle{{ .FuncName }}(ctx context.Context, req mcp.CallToolRequest, relay *
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	raw, err := relay.PostWebhook(ctx, {{ quote .Provider }}, json.RawMessage(payloadStr))
+	raw, err := relay.PostWebhook(ctx, {{ quote .Provider }}, json.RawMessage(payloadStr), q)
 {{- else }}
 	body := map[string]any{}
 {{- range .Params }}
@@ -1538,7 +1660,7 @@ func handle{{ .FuncName }}(ctx context.Context, req mcp.CallToolRequest, relay *
 	}
 {{- end }}
 {{- end }}
-	raw, err := relay.PostWebhook(ctx, {{ quote .Provider }}, body)
+	raw, err := relay.PostWebhook(ctx, {{ quote .Provider }}, body, q)
 {{- end }}
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil

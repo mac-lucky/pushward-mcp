@@ -8,9 +8,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
-	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -323,8 +321,10 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 		// with no provider name to build a tool from, so buildRelayTools skips
 		// it.
 		s.AddTool(
-			mcp.NewTool("relay_universal",
-				mcp.WithDescription("POST any JSON webhook payload to the relay root URL (https://relay.pushward.app/ in production), the one URL any service can be pointed at. Use it for a service with no relay_<provider> tool. A payload the relay recognises as one of its providers' is handled by that provider's route; detection sees only the body here, because this tool cannot send the Radarr, Sonarr or Prowlarr User-Agent or the Gitea and Forgejo event headers, so use relay_<provider> for those. Anything else goes to the universal webhook: a payload one of its presets knows (Alertmanager, PagerDuty, Opsgenie, GitHub, GitLab, Sentry and more) is mapped the way the preset says, some opening an alert or progress Live Activity that resolves or ends with a later event, and any other JSON becomes one plain notification with a title, body and link picked from its fields. Returns the relay's {status, detail}; a 404 means the relay has the universal webhook turned off, a 400 names a bad channels, priority or level value."),
+			// The root's generated overrides first: the hand-written source,
+			// channels, priority and level below replace theirs with stricter schemas.
+			mcp.NewTool("relay_universal", append(relayRootQueryOptions(),
+				mcp.WithDescription("POST any JSON webhook payload to the relay root URL (https://relay.pushward.app/ in production), the one URL any service can be pointed at. Use it for a service with no relay_<provider> tool. A payload the relay recognises as one of its providers' is handled by that provider's route; detection sees only the body here, because this tool cannot send the Radarr, Sonarr or Prowlarr User-Agent or the Gitea and Forgejo event headers, so use relay_<provider> for those. Anything else goes to the universal webhook: a payload one of its presets knows (Alertmanager, PagerDuty, Opsgenie, GitHub, GitLab, Sentry and more) is mapped the way the preset says, some opening an alert or progress Live Activity that resolves or ends with a later event, and any other JSON becomes one plain notification with a title, body and link picked from its fields. Returns the relay's {status, detail}; a 404 means the relay has the universal webhook turned off, a 400 names a bad override value."),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(true),
 				mcp.WithString("payload_json",
@@ -348,7 +348,7 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 					mcp.Description("Interruption level of every notification the request sends"),
 					mcp.Enum("passive", "active", "time-sensitive", "critical"),
 				),
-			),
+			)...),
 			func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				return handleRelayUniversal(ctx, req, relay)
 			},
@@ -1222,7 +1222,7 @@ func handleTestRelayProvider(ctx context.Context, req mcp.CallToolRequest, relay
 		return mcp.NewToolResultError(fmt.Sprintf("no test payload defined for provider: %s", provider)), nil
 	}
 
-	raw, err := relay.PostWebhook(ctx, provider, payload)
+	raw, err := relay.PostWebhook(ctx, provider, payload, nil)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("relay %s: %v", provider, err)), nil
 	}
@@ -1237,18 +1237,7 @@ func handleRelayUniversal(ctx context.Context, req mcp.CallToolRequest, relay *c
 	if !isJSONObject(payloadStr) {
 		return mcp.NewToolResultError("payload_json must be a JSON object"), nil
 	}
-	// Only what the caller set goes on the URL; the relay validates channels,
-	// priority and level itself and names the bad value in its 400.
-	q := url.Values{}
-	for _, name := range []string{"source", "channels", "level"} {
-		if v := req.GetString(name, ""); v != "" {
-			q.Set(name, v)
-		}
-	}
-	if v := req.GetFloat("priority", math.NaN()); !math.IsNaN(v) {
-		q.Set("priority", strconv.FormatFloat(v, 'f', -1, 64))
-	}
-	raw, err := relay.PostRoot(ctx, json.RawMessage(payloadStr), q)
+	raw, err := relay.PostRoot(ctx, json.RawMessage(payloadStr), relayRootQuery(req))
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
