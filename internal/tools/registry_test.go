@@ -19,6 +19,40 @@ var removedTools = []string{"get_ready", "test_health", "test_notification", "te
 // exclamation mark followed by a space or the end of the text.
 var sentenceEnd = regexp.MustCompile(`[.!?](\s|$)`)
 
+// abbreviation matches the abbreviations tool descriptions use, whose full
+// stop does not end a sentence.
+var abbreviation = regexp.MustCompile(`\b(e\.g|i\.e|etc|vs|cf)\.`)
+
+// sentenceCount counts the sentences in a description, so "Get widget, e.g. by
+// slug." is one sentence, not two.
+func sentenceCount(desc string) int {
+	return len(sentenceEnd.FindAllString(abbreviation.ReplaceAllString(desc, "$1"), -1))
+}
+
+// localTools answer from data embedded in the binary and call nothing outside
+// it, so they are the only closed-world tools. mcp-go defaults openWorldHint to
+// true, so these are the tools that must state it, as false.
+var localTools = map[string]bool{
+	"get_pushward_docs":           true,
+	"get_pushward_best_practices": true,
+}
+
+func TestSentenceCount(t *testing.T) {
+	for desc, want := range map[string]int{
+		"Get widget, e.g. by slug.":                     1,
+		"Cancel a receipt, i.e. stop it. Returns it.":   2,
+		"Lists keys, names etc. and slugs.":             1,
+		"Set progress to 0.5. Then end it!":             2,
+		"Read one widget by slug. Sends nothing.":       2,
+		"Update activity":                               0,
+		"Compare create vs. update. Pick one. Then go?": 3,
+	} {
+		if got := sentenceCount(desc); got != want {
+			t.Errorf("sentenceCount(%q) = %d, want %d", desc, got, want)
+		}
+	}
+}
+
 // The hosted server (no relay client) is the tool set most agents see and the
 // one MCP directories grade. An agent picks a tool from its description alone,
 // so each one says more than its name: at least two sentences, which is what
@@ -52,6 +86,11 @@ func TestHostedTools_DescriptionsAndHints(t *testing.T) {
 	if a := selfTest.Tool.Annotations; a.ReadOnlyHint == nil || *a.ReadOnlyHint || a.DestructiveHint == nil || !*a.DestructiveHint || a.IdempotentHint == nil || *a.IdempotentHint {
 		t.Errorf("run_self_test hints = %+v, want read-only false, destructive true, idempotent false", a)
 	}
+	// The default cleanup deletes the activity, and a delete takes even an
+	// ended card off the Lock Screen at once.
+	if desc := selfTest.Tool.Description; !strings.Contains(desc, "takes the card off the Lock Screen at once") {
+		t.Errorf("run_self_test does not say its cleanup removes the card: %q", desc)
+	}
 
 	for name, st := range tools {
 		desc := strings.TrimSpace(st.Tool.Description)
@@ -61,7 +100,7 @@ func TestHostedTools_DescriptionsAndHints(t *testing.T) {
 				t.Errorf("%s: description %q only restates the name", name, desc)
 			}
 		}
-		if n := len(sentenceEnd.FindAllString(desc, -1)); n < 2 {
+		if n := sentenceCount(desc); n < 2 {
 			t.Errorf("%s: description has %d sentence(s), want at least 2: %q", name, n, desc)
 		}
 		for i, r := range desc {
@@ -79,8 +118,8 @@ func TestHostedTools_DescriptionsAndHints(t *testing.T) {
 				t.Errorf("%s: read-only but idempotentHint is %v", name, a.IdempotentHint)
 			}
 		}
-		if a.OpenWorldHint == nil {
-			t.Errorf("%s: openWorldHint unset", name)
+		if want := !localTools[name]; a.OpenWorldHint == nil || *a.OpenWorldHint != want {
+			t.Errorf("%s: openWorldHint is %v, want %v", name, a.OpenWorldHint, want)
 		}
 	}
 }

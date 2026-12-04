@@ -350,9 +350,12 @@ func TestBuildRelayTools_SkipsHandwrittenRoutes(t *testing.T) {
 
 // Every generated tool states all four hints from its method: a read is
 // read-only, not destructive and idempotent; a delete is destructive; a patch
-// is a repeatable non-destructive update; a POST adds something each time
-// unless it is an upsert. Each generated tool also gets a hand-written
-// description, since the spec summaries only restate the operation name.
+// is a repeatable non-destructive update, except update_activity, whose
+// repeat pushes and spends quota again; a POST adds something each time unless
+// it is an upsert, which overwrites what the slug already holds (destructive)
+// and can be repeated (idempotent). Each generated tool also gets a
+// hand-written description, since the spec summaries only restate the
+// operation name.
 func TestBuildAPITools_Hints(t *testing.T) {
 	want := map[string]toolHints{
 		"GET":    {ReadOnly: true, Idempotent: true, OpenWorld: true},
@@ -360,7 +363,12 @@ func TestBuildAPITools_Hints(t *testing.T) {
 		"PATCH":  {Idempotent: true, OpenWorld: true},
 		"POST":   {OpenWorld: true},
 	}
-	upserts := map[string]bool{"create_activity": true, "create_widget": true, "create_mute": true}
+	exceptions := map[string]toolHints{
+		"create_activity": {Destructive: true, Idempotent: true, OpenWorld: true},
+		"create_widget":   {Destructive: true, Idempotent: true, OpenWorld: true},
+		"create_mute":     {Destructive: true, Idempotent: true, OpenWorld: true},
+		"update_activity": {OpenWorld: true},
+	}
 	tools := buildAPITools(apiSpec(t))
 	for _, tl := range tools {
 		w, ok := want[tl.Method]
@@ -368,22 +376,68 @@ func TestBuildAPITools_Hints(t *testing.T) {
 			t.Errorf("%s: no expected hints for method %s", tl.Name, tl.Method)
 			continue
 		}
-		if upserts[tl.Name] {
-			w.Idempotent = true
+		if e, ok := exceptions[tl.Name]; ok {
+			w = e
 		}
 		if tl.Hints != w {
 			t.Errorf("%s (%s): hints %+v, want %+v", tl.Name, tl.Method, tl.Hints, w)
 		}
 	}
-	for name := range upserts {
+	for name := range exceptions {
 		if !slices.ContainsFunc(tools, func(tl toolDef) bool { return tl.Name == name }) {
-			t.Errorf("upsert %s is not generated", name)
+			t.Errorf("%s is not generated", name)
 		}
 	}
 	for path, item := range apiSpec(t).Paths {
 		for _, op := range item {
 			if !skipOperation(path, op) && toolDescriptions[op.OperationID] == "" {
 				t.Errorf("%s has no entry in toolDescriptions", op.OperationID)
+			}
+		}
+	}
+}
+
+// The descriptions tell an agent what the server does on each call, so the
+// claims that are easy to get backwards are pinned here: an unchanged widget
+// PATCH is a heartbeat a poller must keep sending, a widget re-POST stores
+// content without refreshing the devices, deleting an ended activity takes
+// its card off the Lock Screen at once, and GET /health is a liveness check
+// that never touches the database.
+func TestToolDescriptions_ServerBehaviour(t *testing.T) {
+	for _, c := range []struct {
+		op         string
+		has, lacks []string
+	}{
+		{op: "updateWidget",
+			has:   []string{"changes nothing pushes nothing and costs no quota", "even when it has not changed", "does not refresh the devices"},
+			lacks: []string{"not on a timer", "rather than on a timer", "replaces the whole content when you have all of it"}},
+		{op: "createWidget",
+			has:   []string{"pushes nothing", "every later change goes through update_widget"},
+			lacks: []string{"each change pushes", "quota.exceeded"}},
+		{op: "deleteWidget",
+			lacks: []string{"create_widget with the same slug"}},
+		{op: "deleteActivity",
+			has:   []string{"at once in any state, ended included"},
+			lacks: []string{"only the stored record goes", "until its own dismissal", "when its own dismissal time comes"}},
+		{op: "getHealth",
+			has:   []string{"liveness", "database"},
+			lacks: []string{"ready"}},
+		{op: "updateActivity",
+			has: []string{"a repeat of the same patch included"}},
+	} {
+		desc := toolDescriptions[c.op]
+		if desc == "" {
+			t.Errorf("%s has no description", c.op)
+			continue
+		}
+		for _, s := range c.has {
+			if !strings.Contains(desc, s) {
+				t.Errorf("%s description lacks %q", c.op, s)
+			}
+		}
+		for _, s := range c.lacks {
+			if strings.Contains(desc, s) {
+				t.Errorf("%s description says %q", c.op, s)
 			}
 		}
 	}

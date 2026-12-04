@@ -18,11 +18,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// create_activity
 	s.AddTool(
 		mcp.NewTool("create_activity",
-			mcp.WithDescription("Register a Live Activity by slug, the step before update_activity starts and drives it on the user's devices. Creating it sends nothing: a new activity is stored in state ended without content, and the first update_activity with state ongoing and content_json starts the card on every device. It is an upsert, so re-sending an existing slug refreshes its name, priority and TTLs in place (its target too, when sent) and calling it at the start of every run is safe. Use update_activity to change a running card, end_activity to finish it with a final state, delete_activity to remove it. priority (0-10, higher wins) decides which activities stay on the devices when more are ongoing than the limit allows: the server preempts the lowest. stale_ttl auto-ends an ongoing activity that stops getting updates, ended_ttl auto-deletes it once it has ended, and dismissal_ttl sets how long the ended card stays on the Lock Screen. An account holds up to 50 activities (409 activity.limit_exceeded). Needs the key's activities permission at manage (403 integration_key.permission_denied otherwise). Returns the stored activity."),
+			mcp.WithDescription("Register a Live Activity by slug, the step before update_activity starts and drives it on the user's devices. Creating it sends nothing: a new activity is stored in state ended without content, and the first update_activity with state ongoing and content_json starts the card on every device. It is an upsert: re-sending an existing slug replaces its name, priority and TTLs with what the call sends (a left-out one goes back to its default) and its target when sent, without touching content or state, so calling it with the same arguments at the start of every run is safe. Use update_activity to change a running card, end_activity to finish it with a final state, delete_activity to remove it. priority (0-10, higher wins) decides which activities stay on the devices when more are ongoing than the limit allows: the server preempts the lowest. stale_ttl auto-ends an ongoing activity that stops getting updates, ended_ttl auto-deletes it once it has ended, and dismissal_ttl sets how long the ended card stays on the Lock Screen. An account holds up to 50 activities (409 activity.limit_exceeded). Needs the key's activities permission at manage (403 integration_key.permission_denied otherwise). Returns the stored activity."),
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(false),
-			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithDestructiveHintAnnotation(true),
 			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithNumber("dismissal_ttl",
@@ -62,7 +62,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(false),
-			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithDestructiveHintAnnotation(true),
 			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("applies_to",
@@ -282,11 +282,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// create_widget
 	s.AddTool(
 		mcp.NewTool("create_widget",
-			mcp.WithDescription("Create a home screen widget by slug, or replace the one that already has that slug: an upsert that overwrites name, content and push_throttle, so repeating the same call changes nothing more. Use a widget for a value the user glances at (a gauge, a status, a count, a battery list); use update_widget to change part of an existing one, create_notification for an event and a Live Activity for progress. content_json is the full content and must include template; its parameter description lists the templates and their fields. Nothing shows until the user adds a PushWard widget on their device and picks this one by name. After that each change pushes a reload to their devices (push_throttle sets the minimum seconds between pushes) and counts as a widget update where the plan has a quota (429 quota.exceeded). An account holds up to 50 widgets (widget.limit_exceeded). Widget slugs are separate from activity slugs. Needs the key's widgets permission at write. Returns the stored widget."),
+			mcp.WithDescription("Create a home screen widget by slug, to set it up once; every later change goes through update_widget. On a slug that already exists it is an upsert that replaces name, content, push_throttle and stale_after with what the call sends, so a left-out field (a content style, stale_after) is cleared, and it pushes nothing (unless it moves an organization widget to a new target): devices keep showing the old value until the system next reloads the widget on its own. Use a widget for a value the user glances at (a gauge, a status, a count, a battery list); use create_notification for an event and a Live Activity for progress. content_json is the full content and must include template; its parameter description lists the templates and their fields. Nothing shows until the user adds a PushWard widget on their device and picks this one by name. An account holds up to 50 widgets (429 widget.limit_exceeded). Widget slugs are separate from activity slugs. Needs the key's widgets permission at write. Returns the stored widget."),
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(false),
-			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithDestructiveHintAnnotation(true),
 			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("name",
@@ -320,7 +320,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// delete_activity
 	s.AddTool(
 		mcp.NewTool("delete_activity",
-			mcp.WithDescription("Delete a Live Activity by slug, permanently. If it is ongoing, its card disappears from every device at once, with no final state shown; if it already ended, only the stored record goes and the card leaves when its own dismissal time comes. To finish a job so the user sees the outcome use end_activity instead; delete an activity that is no longer wanted, or to free one of the account's 50 activity slots. An unknown slug is a 404 and changes nothing. Needs the key's activities permission at manage. Returns \"deleted successfully\"."),
+			mcp.WithDescription("Delete a Live Activity by slug, permanently. Its card leaves every device at once in any state, ended included, so a final state that end_activity put on the Lock Screen disappears with it. To finish a job so the user sees the outcome use end_activity and let ended_ttl (or the server's own cleanup of ended activities) remove it later; delete an activity that is no longer wanted, or to free one of the account's 50 activity slots once the user no longer needs its card. An unknown slug is a 404 and changes nothing. Needs the key's activities permission at manage. Returns \"deleted successfully\"."),
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(false),
@@ -360,7 +360,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// delete_widget
 	s.AddTool(
 		mcp.NewTool("delete_widget",
-			mcp.WithDescription("Delete a widget by slug, permanently. Widgets the user placed on their devices for it stop updating and go inert at their next refresh, so delete only one nobody needs: to change what it shows use update_widget, and to replace its content create_widget with the same slug. Frees one of the account's 50 widget slots. An unknown slug is a 404 and changes nothing. Needs the key's widgets permission at write. Returns \"deleted successfully\"."),
+			mcp.WithDescription("Delete a widget by slug, permanently. Widgets the user placed on their devices for it stop updating and go inert at their next refresh, so delete only one nobody needs: to change what it shows use update_widget. Frees one of the account's 50 widget slots. An unknown slug is a 404 and changes nothing. Needs the key's widgets permission at write. Returns \"deleted successfully\"."),
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(false),
@@ -380,7 +380,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// get_health
 	s.AddTool(
 		mcp.NewTool("get_health",
-			mcp.WithDescription("Check that the PushWard API is up and ready to take requests. It answers {\"status\": \"ok\"}; an error or a timeout means the API is down or cannot be reached from this server. It neither uses nor checks the key, so call get_me to confirm the key works and to see its permissions and quota usage. Sends nothing to the devices."),
+			mcp.WithDescription("Check that the PushWard API answers (a liveness check). It returns {\"status\": \"ok\"} whenever the API process is running and reachable from this server; an error or a timeout means it is down or cannot be reached. It checks neither the key nor the database, so ok does not prove that sends will go through: call get_me to confirm the key works and to see its permissions and quota usage. Sends nothing to the devices."),
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(true),
@@ -514,12 +514,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// update_activity
 	s.AddTool(
 		mcp.NewTool("update_activity",
-			mcp.WithDescription("Change a Live Activity's content or state by slug: the call that starts, drives and can end the card on the user's devices. content_json is a JSON merge patch on the stored content: send template plus the fields that change, null clears a field, a left-out field keeps its value, and arrays are replaced whole; its parameter description lists every template's fields. state ongoing starts the card on every device (or keeps it running), ended ends it, and leaving state out keeps the stored one (a preempted activity needs one of the two). Each call pushes to every device and, where the plan has a quota, counts as a Live Activity update (429 quota.exceeded; get_me shows usage), so update when something changed, not on a timer. Each move to ongoing from ended or preempted is a push-to-start, which iOS rations per phone and past its limit drops silently while the API still answers 2xx, so keep one activity running rather than restarting it. The slug must exist (404): create_activity registers it. To finish a card end_activity is simpler (it carries over the stored content and sets the final state text), delete_activity removes it at once, and get_activity reads what is stored. Also sets priority, an alert sound, the TTLs and, on organization keys, target or clear_target. Needs the key's activities permission at update or above. Returns the updated activity."),
+			mcp.WithDescription("Change a Live Activity's content or state by slug: the call that starts, drives and can end the card on the user's devices. content_json is a JSON merge patch on the stored content: send template plus the fields that change, null clears a field, a left-out field keeps its value, and arrays are replaced whole; its parameter description lists every template's fields. state ongoing starts the card on every device (or keeps it running), ended ends it, and leaving state out keeps the stored one (a preempted activity needs one of the two). Every call pushes to every device, a repeat of the same patch included, and where the plan has a quota counts as a Live Activity update (429 quota.exceeded; get_me shows usage), so update when something changed, not on a timer. Each move to ongoing from ended or preempted is a push-to-start, which iOS rations per phone and past its limit drops silently while the API still answers 2xx, so keep one activity running rather than restarting it. The slug must exist (404): create_activity registers it. To finish a card end_activity is simpler (it carries over the stored content and sets the final state text), delete_activity removes it at once, and get_activity reads what is stored. Also sets priority, an alert sound, the TTLs and, on organization keys, target or clear_target. Needs the key's activities permission at update or above. Returns the updated activity."),
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
-			mcp.WithIdempotentHintAnnotation(true),
+			mcp.WithIdempotentHintAnnotation(false),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug",
 				mcp.Required(),
@@ -564,7 +564,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// update_widget
 	s.AddTool(
 		mcp.NewTool("update_widget",
-			mcp.WithDescription("Change part of an existing widget by slug. content_json is a JSON merge patch on the stored content: send only the fields that change, null clears a field, a left-out field keeps its value, and arrays are replaced whole; its parameter description lists the templates and their fields. To switch template, send the new template with the fields it requires in the same patch (422 otherwise). name, stale_after, push_throttle and, on organization keys, target or clear_target change too when given. Each call pushes a reload to the devices that show the widget, no more often than push_throttle allows (an organization's widgets share one window of at least 60 seconds), and counts as a widget update where the plan has a quota (429 quota.exceeded), so update when the value changes rather than on a timer. The slug must exist (404): create_widget makes it, or replaces the whole content when you have all of it. Needs the key's widgets permission at write. Returns the updated widget."),
+			mcp.WithDescription("Change part of an existing widget by slug: the call that refreshes what the user's devices show. content_json is a JSON merge patch on the stored content: send only the fields that change, null clears a field, a left-out field keeps its value, and arrays are replaced whole; its parameter description lists the templates and their fields. To switch template, send the new template with the fields it requires in the same patch (422 otherwise). name, stale_after, push_throttle and, on organization keys, target or clear_target change too when given. A call that changes something pushes a reload to the devices that show the widget, no more often than push_throttle allows (an organization's widgets share one window of at least 60 seconds), and counts as a widget update where the plan has a quota (429 quota.exceeded). A call that changes nothing pushes nothing and costs no quota but still marks the widget fresh, so a poller sends the current value on every poll even when it has not changed: with stale_after set, skipping those calls lets the widget dim as stale. The slug must exist (404): create_widget makes it, but a re-sent create_widget does not refresh the devices, so send changes here. Needs the key's widgets permission at write. Returns the updated widget."),
 			// All four hints are set (see hintsFor in cmd/generate): an unset
 			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(false),
