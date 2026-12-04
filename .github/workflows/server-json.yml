@@ -1,0 +1,29 @@
+name: Registry entry
+
+# The go-cicd reusable skips its tests on a main push that changes no Go file
+# or Dockerfile, so an edit to server.json or plugin.json alone would only meet
+# the TestServerJSON checks at the next release tag, where a failure blocks the
+# image publish.
+on:
+  push:
+    branches: [main]
+    paths: ['server.json', '.claude-plugin/plugin.json']
+  pull_request:
+    branches: [main]
+    paths: ['server.json', '.claude-plugin/plugin.json']
+
+permissions:
+  contents: read
+
+jobs:
+  server-json:
+    name: TestServerJSON
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - run: go test -run '^TestServerJSON' .
