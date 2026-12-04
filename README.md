@@ -83,11 +83,10 @@ codex mcp add pushward --url https://mcp.pushward.app/mcp
 
 If that doesn't open a browser to sign in, run `codex mcp login pushward`. Codex stops waiting on
 a tool after 60 seconds unless told otherwise, and `wait_for_answer` holds for 120 by default (up
-to 600), so set a longer timeout in `~/.codex/config.toml`:
+to 600). The command above wrote a `[mcp_servers.pushward]` table to `~/.codex/config.toml`; add
+one line to that table, not a second copy of it:
 
 ```toml
-[mcp_servers.pushward]
-url = "https://mcp.pushward.app/mcp"
 tool_timeout_sec = 620
 ```
 
@@ -160,11 +159,13 @@ unless you ask, since keys it creates outlive the session.
 ## Running it locally (stdio)
 
 For local development the server talks to a single client over stdio with one identity from
-the environment:
+the environment. Relay tools are on by default in stdio mode, so it wants a relay token next to
+the API token; one key can fill both. Set `PUSHWARD_MCP_RELAY_ENABLED=false` to drop the relay
+tools and the second token.
 
 ```bash
 go build -o pushward-mcp .
-PUSHWARD_API_TOKEN=hlk_your_key ./pushward-mcp
+PUSHWARD_API_TOKEN=hlk_your_key PUSHWARD_RELAY_TOKEN=hlk_your_key ./pushward-mcp
 ```
 
 Then register it in your client's MCP config:
@@ -174,14 +175,17 @@ Then register it in your client's MCP config:
   "mcpServers": {
     "pushward": {
       "command": "/path/to/pushward-mcp",
-      "env": { "PUSHWARD_API_TOKEN": "hlk_your_key" }
+      "env": {
+        "PUSHWARD_API_TOKEN": "hlk_your_key",
+        "PUSHWARD_RELAY_TOKEN": "hlk_your_key"
+      }
     }
   }
 }
 ```
 
-The published image starts in stdio mode too; it is the package the registry entry lists.
-Relay tools are on there as well, so it wants both tokens (one key can fill both):
+The published image starts in stdio mode too, with the same two tokens; it is the package the
+registry entry lists:
 
 ```bash
 docker run -i --rm -e PUSHWARD_API_TOKEN -e PUSHWARD_RELAY_TOKEN ghcr.io/mac-lucky/pushward-mcp:latest
