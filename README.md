@@ -62,6 +62,75 @@ and the first keeps the key it was authorized with. Reconnect a client to change
 hosted endpoint exposes the API tools only, not the relay tools (a multi-tenant endpoint can't
 share one relay credential).
 
+Every release is published to the [MCP Registry](https://registry.modelcontextprotocol.io) as
+`io.github.mac-lucky/pushward-mcp`, so a client that browses the registry finds it under that
+name. Otherwise add it by hand:
+
+### Claude Code
+
+```sh
+claude mcp add --scope user --transport http pushward https://mcp.pushward.app/mcp
+```
+
+Run `/mcp`, pick pushward and sign in. The [plugin](#claude-code-plugin) registers the same
+server and adds the skill.
+
+### Codex
+
+```sh
+codex mcp add pushward --url https://mcp.pushward.app/mcp
+```
+
+If that doesn't open a browser to sign in, run `codex mcp login pushward`. Codex stops waiting on
+a tool after 60 seconds unless told otherwise, and `wait_for_answer` holds for 120 by default (up
+to 600), so set a longer timeout in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.pushward]
+url = "https://mcp.pushward.app/mcp"
+tool_timeout_sec = 620
+```
+
+### Cursor
+
+[Add to Cursor](https://cursor.com/install-mcp?name=pushward&config=eyJ1cmwiOiJodHRwczovL21jcC5wdXNod2FyZC5hcHAvbWNwIn0%3D),
+or put it in `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "pushward": {
+      "url": "https://mcp.pushward.app/mcp"
+    }
+  }
+}
+```
+
+### VS Code
+
+[Install in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522pushward%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fmcp.pushward.app%252Fmcp%2522%257D),
+or add it to `~/.copilot/mcp-config.json` (every workspace) or a workspace's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "pushward": {
+      "type": "http",
+      "url": "https://mcp.pushward.app/mcp",
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+### Claude.ai and Claude Desktop
+
+Customize > Connectors > Add > Add custom connector, name it PushWard, paste
+`https://mcp.pushward.app/mcp` and keep the sign-in settings Claude detects. The connector
+belongs to your Claude account, so Claude Desktop and the mobile apps get it too. On a Team or
+Enterprise plan an owner adds it once under Organization settings > Connectors, and each member
+then connects it with their own key.
+
 ## Claude Code plugin
 
 ```
@@ -109,6 +178,13 @@ Then register it in your client's MCP config:
     }
   }
 }
+```
+
+The published image starts in stdio mode too; it is the package the registry entry lists.
+Relay tools are on there as well, so it wants both tokens (one key can fill both):
+
+```bash
+docker run -i --rm -e PUSHWARD_API_TOKEN -e PUSHWARD_RELAY_TOKEN ghcr.io/mac-lucky/pushward-mcp:latest
 ```
 
 Environment variables (stdio mode):
