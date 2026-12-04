@@ -99,3 +99,49 @@ jobs:
           body=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
           printf 'Requires the PushWard iOS app %s or later.\n\n%s\n' "$version" "$body" | \
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file -
+
+  # Publishes server.json to the official MCP Registry as
+  # io.github.mac-lucky/pushward-mcp. GitHub OIDC proves the io.github.mac-lucky
+  # namespace, so there is no secret. The registry reads the
+  # io.modelcontextprotocol.server.name label off the tag's image, which is why
+  # this waits for ci-cd to push it. Release tags only: a prerelease such as an
+  # -rc.N candidate would sort above the last release and become the
+  # registry's latest, and a published version can't be replaced.
+  mcp-registry:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    needs: ci-cd
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Bump both together; the sha256 is of mcp-publisher_linux_amd64.tar.gz
+      # in that release (registry_<version>_checksums.txt lists it).
+      MCP_PUBLISHER_VERSION: v1.8.21
+      MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install mcp-publisher
+        run: |
+          curl -sSfL --retry 3 -o mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+          rm mcp-publisher.tar.gz
+      - name: Stamp the tag's version into server.json
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          jq --arg v "$version" '
+            .version = $v
+            | (.packages[] | select(.registryType == "oci") | .identifier) |= (sub(":[^:/]+$"; "") + ":" + $v)
+          ' server.json > server.json.tmp
+          mv server.json.tmp server.json
+          cat server.json
+      - name: Validate
+        run: ./mcp-publisher validate
+      - name: Log in with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+      - name: Publish
+        run: ./mcp-publisher publish

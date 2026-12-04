@@ -27,13 +27,16 @@ ARG VERSION=dev
 ARG COMMIT_SHA=unknown
 ARG BUILD_DATE=unknown
 
+# The MCP Registry only accepts the ghcr.io package in server.json when this
+# image carries io.modelcontextprotocol.server.name equal to its "name".
 LABEL org.opencontainers.image.title="pushward-mcp" \
       org.opencontainers.image.description="PushWard remote MCP server (Streamable HTTP, OAuth 2.1)" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${COMMIT_SHA}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.source="https://github.com/mac-lucky/pushward-mcp" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      io.modelcontextprotocol.server.name="io.github.mac-lucky/pushward-mcp"
 
 COPY --from=builder /pushward-mcp /pushward-mcp
 

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mac-lucky/pushward-mcp",
+  "title": "PushWard",
+  "description": "Send push notifications, Live Activities, widgets and questions with buttons to your phone",
+  "repository": {
+    "url": "https://github.com/mac-lucky/pushward-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://pushward.app/coding-agents",
+  "version": "1.29.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.pushward.app/mcp"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/mac-lucky/pushward-mcp:1.29.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "PUSHWARD_API_TOKEN",
+          "description": "Your PushWard integration key; every tool acts as this key",
+          "placeholder": "hlk_...",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "PUSHWARD_RELAY_TOKEN",
+          "description": "Integration key the relay_* webhook simulators post to relay.pushward.app with; the same key as PUSHWARD_API_TOKEN works",
+          "placeholder": "hlk_...",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
