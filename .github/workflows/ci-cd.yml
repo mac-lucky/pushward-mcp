@@ -45,6 +45,40 @@ jobs:
       enable_container_tests: false
       enable_kubernetes_tests: false
 
+  # go-cicd starts no database, so on main the store tests run from here on
+  # every push and the release candidate below waits for them. PRs still get
+  # them from postgres.yml's own path filter.
+  postgres:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/postgres.yml
+    permissions:
+      contents: read
+
+  # A main push whose only change since the newest vX.Y.Z is a dependency bump
+  # (go.mod, go.sum, the Dockerfile's pins and Go version) gets a
+  # vX.Y.(Z+1)-rc.N tag. Its image is published as X.Y.Z-rc.N, and the release
+  # itself is promote.yml tagging vX.Y.(Z+1) on the same commit once the
+  # candidate has run clean. Any other change since the last release holds
+  # it, including skills/ and the docs embedded under internal/docs/assets.
+  # The reusable does nothing on PRs, tags and other branches.
+  release-candidate:
+    needs: [ci-cd, postgres]
+    uses: mac-lucky/actions-shared-workflows/.github/workflows/auto-tag-reusable.yml@master
+    # Shared with promote.yml: tag pushes go one at a time, since a rejected
+    # push fails the run rather than retrying.
+    concurrency:
+      group: release-tag
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    with:
+      mode: rc
+      deps: go.mod go.sum Dockerfile
+      ignore: '*.md LICENSE **/*_test.go **/testdata/** renovate.json .gitignore'
+    secrets:
+      CI_APP_CLIENT_ID: ${{ secrets.CI_APP_CLIENT_ID }}
+      CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
   # The MCP server mirrors the app's activity contract, so the release notes
   # open with the app release they target. The version comes from the newest
   # row of the App Store release feed instead of being typed by hand. Tag runs

@@ -3,13 +3,12 @@ name: Postgres
 # The oauth store tests skip without PUSHWARD_MCP_TEST_DB_DSN and the go-cicd
 # reusable starts no database, so the SQL a tag deploys (migrations, the code
 # exchange, Cleanup) runs here against the Postgres major production uses.
+# Main pushes run it through ci-cd.yml, ahead of the release candidate.
 on:
-  push:
-    branches: [main]
-    paths: ['internal/oauth/**', 'go.mod', 'go.sum', '.github/workflows/postgres.yml']
   pull_request:
     branches: [main]
     paths: ['internal/oauth/**', 'go.mod', 'go.sum', '.github/workflows/postgres.yml']
+  workflow_call:
 
 permissions:
   contents: read

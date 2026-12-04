@@ -1,0 +1,66 @@
+name: Promote
+
+# Second half of the dependency-only releases that ci-cd.yml's
+# release-candidate job starts. rc_tag releases a candidate: vX.Y.Z goes on
+# the candidate's own commit, after the gate re-checks it and finds no
+# .release-hold on main. rollback_of undoes an automatic release: the next
+# patch is tagged on the release before it, and a PR that restores those
+# dependencies and adds .release-hold merges itself once its checks pass.
+# Set exactly one of the two.
+on:
+  workflow_dispatch:
+    inputs:
+      rc_tag:
+        description: 'Release candidate to release (vX.Y.Z-rc.N)'
+        type: string
+        default: ''
+      rollback_of:
+        description: 'Automatic release to roll back (vX.Y.Z)'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  check-inputs:
+    if: (inputs.rc_tag == '') == (inputs.rollback_of == '')
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::set exactly one of rc_tag and rollback_of"
+          exit 1
+
+  promote:
+    if: inputs.rc_tag != '' && inputs.rollback_of == ''
+    uses: mac-lucky/actions-shared-workflows/.github/workflows/auto-tag-reusable.yml@master
+    # Same group as ci-cd.yml's release-candidate job.
+    concurrency:
+      group: release-tag
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    with:
+      mode: promote
+      rc_tag: ${{ inputs.rc_tag }}
+      deps: go.mod go.sum Dockerfile
+      ignore: '*.md LICENSE **/*_test.go **/testdata/** renovate.json .gitignore'
+    secrets:
+      CI_APP_CLIENT_ID: ${{ secrets.CI_APP_CLIENT_ID }}
+      CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  rollback:
+    if: inputs.rollback_of != '' && inputs.rc_tag == ''
+    uses: mac-lucky/actions-shared-workflows/.github/workflows/auto-tag-reusable.yml@master
+    concurrency:
+      group: release-tag
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    with:
+      mode: rollback
+      rollback_of: ${{ inputs.rollback_of }}
+      deps: go.mod go.sum Dockerfile
+    secrets:
+      CI_APP_CLIENT_ID: ${{ secrets.CI_APP_CLIENT_ID }}
+      CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY }}
