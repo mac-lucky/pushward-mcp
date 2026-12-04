@@ -104,8 +104,8 @@ func TestMuteTools_Hosted(t *testing.T) {
 	RegisterAll(s, client.NewAPIClient("http://127.0.0.1:1", "tok"), nil)
 	val := func(b *bool) bool { return b != nil && *b }
 	for name, want := range map[string]struct{ readOnly, destructive, idempotent bool }{
-		"list_mutes":  {true, false, false},
-		"create_mute": {false, false, false},
+		"list_mutes":  {true, false, true},
+		"create_mute": {false, false, true},
 		"delete_mute": {false, true, true},
 	} {
 		st := s.GetTool(name)

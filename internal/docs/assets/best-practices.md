@@ -336,9 +336,9 @@ Sending transactional email through `POST /emails`.
   `reason` explains it (`suppressed` = recipient not verified or unsubscribed;
   `send_failed` = provider error). A `2xx` does not guarantee delivery, so always
   inspect `status`.
-- **Test it.** Use the MCP `test_email` tool (or `send_email`) with a known
-  verified recipient and confirm a `sent` status before pointing real traffic
-  at it.
+- **Test it.** Use the MCP `run_self_test` tool with `kind: "email"` (or
+  `send_email`) with a known verified recipient and confirm a `sent` status
+  before pointing real traffic at it.
 
 ## references
 

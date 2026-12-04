@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -453,100 +454,194 @@ func TestFormatDuration(t *testing.T) {
 	}
 }
 
-// ---------- handleTestHealth ----------
+// ---------- run_self_test ----------
 
-func TestHandleTestHealth_BothHealthy(t *testing.T) {
-	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"ok"}`))
+// withKind returns req with run_self_test's kind added to its arguments.
+func withKind(req mcp.CallToolRequest, kind string) mcp.CallToolRequest {
+	args := map[string]any{"kind": kind}
+	for k, v := range req.GetArguments() {
+		args[k] = v
+	}
+	return newReq(args)
+}
+
+// apiCall is one request a fake API server received.
+type apiCall struct {
+	Method, URI string
+	Body        map[string]any
+}
+
+// recordingAPI is a fake API that records every request. A GET answers with
+// the state of the last PATCH, a DELETE with 204, anything else with
+// {"id":7}.
+func recordingAPI(t *testing.T) (*client.APIClient, func() []apiCall) {
+	t.Helper()
+	var (
+		mu    sync.Mutex
+		calls []apiCall
+		state = stateEnded
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Errorf("%s %s: body is not a JSON object: %s", r.Method, r.URL, raw)
+			}
+		}
+		mu.Lock()
+		calls = append(calls, apiCall{r.Method, r.URL.RequestURI(), body})
+		if s, ok := body["state"].(string); ok && r.Method == http.MethodPatch {
+			state = s
+		}
+		current := state
+		mu.Unlock()
+		switch r.Method {
+		case http.MethodGet:
+			fmt.Fprintf(w, `{"slug":"selftest","state":%q}`, current)
+		case http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			io.WriteString(w, `{"id":7}`)
+		}
 	}))
-	defer apiSrv.Close()
-
-	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"ok"}`))
-	}))
-	defer relaySrv.Close()
-
-	api := client.NewAPIClient(apiSrv.URL, "test-token")
-	relay := client.NewRelayClient(relaySrv.URL, "test-token")
-
-	result, err := handleTestHealth(context.Background(), api, relay)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	text := resultText(t, result)
-	if !strings.Contains(text, "API:") {
-		t.Error("output missing API: prefix")
-	}
-	if !strings.Contains(text, "Relay:") {
-		t.Error("output missing Relay: prefix")
-	}
-	if strings.Contains(text, "FAIL") {
-		t.Errorf("unexpected FAIL in output: %s", text)
+	t.Cleanup(srv.Close)
+	return client.NewAPIClient(srv.URL, "test-token"), func() []apiCall {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(calls)
 	}
 }
 
-func TestHandleTestHealth_APIDown(t *testing.T) {
-	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("internal error"))
-	}))
-	defer apiSrv.Close()
+// selfTestContent is the activity content the lifecycle sends for the generic
+// template at one step, as the server decodes it.
+func selfTestContent(progress float64, state string) map[string]any {
+	return map[string]any{"template": "generic", "progress": progress, "state": state, "icon": "checkmark.circle", "accent_color": "blue"}
+}
 
-	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"ok"}`))
-	}))
-	defer relaySrv.Close()
-
-	api := client.NewAPIClient(apiSrv.URL, "test-token")
-	relay := client.NewRelayClient(relaySrv.URL, "test-token")
-
-	result, err := handleTestHealth(context.Background(), api, relay)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+// Each kind sends exactly the requests of the tool it replaced
+// (test_notification, test_activity_lifecycle, test_email), with the same
+// bodies, and returns the same text.
+func TestRunSelfTest_SendsWhatTheOldToolsSent(t *testing.T) {
+	cases := []struct {
+		kind string
+		args map[string]any
+		want []apiCall
+		text string
+	}{
+		{
+			kind: selfTestNotification,
+			args: map[string]any{"title": "Self test", "body": "It works"},
+			want: []apiCall{
+				{http.MethodPost, "/notifications", map[string]any{"title": "Self test", "body": "It works", "source": "pushward-mcp", "push": false}},
+			},
+			text: `{"id":7}`,
+		},
+		{
+			kind: selfTestNotification,
+			args: map[string]any{"title": "Self test", "body": "It works", "push": true},
+			want: []apiCall{
+				{http.MethodPost, "/notifications", map[string]any{"title": "Self test", "body": "It works", "source": "pushward-mcp", "push": true}},
+			},
+			text: `{"id":7}`,
+		},
+		{
+			kind: selfTestActivity,
+			args: map[string]any{"slug": "selftest", "name": "Self test"},
+			want: []apiCall{
+				{http.MethodPost, "/activities", map[string]any{"slug": "selftest", "name": "Self test"}},
+				{http.MethodPatch, "/activities/selftest", map[string]any{"state": stateOngoing, "content": selfTestContent(0.5, "Testing...")}},
+				{http.MethodGet, "/activities/selftest", nil},
+				{http.MethodPatch, "/activities/selftest", map[string]any{"state": stateEnded, "content": selfTestContent(1, "Done")}},
+				{http.MethodGet, "/activities/selftest", nil},
+				{http.MethodDelete, "/activities/selftest", nil},
+			},
+			text: "1. Created activity: OK\n2. Updated to ongoing: OK\n3. Verified state=ongoing: OK\n4. Updated to ended: OK\n5. Verified state=ended: OK\n6. Cleanup (deleted): OK",
+		},
+		{
+			kind: selfTestActivity,
+			args: map[string]any{"slug": "selftest", "name": "Self test", "cleanup": false},
+			want: []apiCall{
+				{http.MethodPost, "/activities", map[string]any{"slug": "selftest", "name": "Self test"}},
+				{http.MethodPatch, "/activities/selftest", map[string]any{"state": stateOngoing, "content": selfTestContent(0.5, "Testing...")}},
+				{http.MethodGet, "/activities/selftest", nil},
+				{http.MethodPatch, "/activities/selftest", map[string]any{"state": stateEnded, "content": selfTestContent(1, "Done")}},
+				{http.MethodGet, "/activities/selftest", nil},
+			},
+			text: "1. Created activity: OK\n2. Updated to ongoing: OK\n3. Verified state=ongoing: OK\n4. Updated to ended: OK\n5. Verified state=ended: OK\n6. Cleanup: skipped (cleanup=false)",
+		},
+		{
+			kind: selfTestEmail,
+			args: map[string]any{"to": "user@example.com"},
+			want: []apiCall{
+				{http.MethodPost, "/emails", map[string]any{"to": "user@example.com", "subject": "PushWard MCP test email", "text_body": "This is a test email from the PushWard MCP server."}},
+			},
+			text: `{"id":7}`,
+		},
+		{
+			kind: selfTestEmail,
+			args: map[string]any{"to": "user@example.com", "subject": "Hi", "body": "Hello"},
+			want: []apiCall{
+				{http.MethodPost, "/emails", map[string]any{"to": "user@example.com", "subject": "Hi", "text_body": "Hello"}},
+			},
+			text: `{"id":7}`,
+		},
 	}
-
-	text := resultText(t, result)
-	if !strings.Contains(text, "API: FAIL") {
-		t.Errorf("expected API: FAIL, got: %s", text)
-	}
-	if strings.Contains(text, "Relay: FAIL") {
-		t.Errorf("relay should be healthy, got: %s", text)
+	for _, c := range cases {
+		t.Run(c.kind, func(t *testing.T) {
+			api, calls := recordingAPI(t)
+			result, err := handleRunSelfTest(context.Background(), withKind(newReq(c.args), c.kind), api)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			text := resultText(t, result)
+			if result.IsError {
+				t.Fatalf("expected success, got error: %s", text)
+			}
+			if text != c.text {
+				t.Errorf("result text:\n%s\nwant:\n%s", text, c.text)
+			}
+			if got := calls(); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("requests:\n%+v\nwant:\n%+v", got, c.want)
+			}
+		})
 	}
 }
 
-func TestHandleTestHealth_RelayDown(t *testing.T) {
-	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"status":"ok"}`))
-	}))
-	defer apiSrv.Close()
-
-	relaySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("relay down"))
-	}))
-	defer relaySrv.Close()
-
-	api := client.NewAPIClient(apiSrv.URL, "test-token")
-	relay := client.NewRelayClient(relaySrv.URL, "test-token")
-
-	result, err := handleTestHealth(context.Background(), api, relay)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+// A kind that is missing, unknown or not a string, and a kind without the
+// arguments it needs, are tool errors that send nothing.
+func TestRunSelfTest_BadArgumentsSendNothing(t *testing.T) {
+	for _, args := range []map[string]any{
+		{},
+		{"kind": "push"},
+		{"kind": ""},
+		{"kind": 3},
+		{"kind": selfTestNotification, "body": "no title"},
+		{"kind": selfTestActivity, "name": "no slug"},
+		{"kind": selfTestEmail, "subject": "no to"},
+	} {
+		api, calls := recordingAPI(t)
+		result, err := handleRunSelfTest(context.Background(), newReq(args), api)
+		if err != nil {
+			t.Fatalf("%v: unexpected Go error: %v", args, err)
+		}
+		if !result.IsError {
+			t.Errorf("%v: expected a tool error, got: %s", args, resultText(t, result))
+		}
+		if got := calls(); len(got) != 0 {
+			t.Errorf("%v: sent %+v", args, got)
+		}
 	}
-
-	text := resultText(t, result)
-	if strings.Contains(text, "API: FAIL") {
-		t.Errorf("API should be healthy, got: %s", text)
-	}
-	if !strings.Contains(text, "Relay: FAIL") {
-		t.Errorf("expected Relay: FAIL, got: %s", text)
+	api, _ := recordingAPI(t)
+	result, _ := handleRunSelfTest(context.Background(), newReq(map[string]any{"kind": "push"}), api)
+	if text := resultText(t, result); !strings.Contains(text, "notification, activity, email") {
+		t.Errorf("unknown kind error does not list the kinds: %s", text)
 	}
 }
 
-// ---------- handleTestActivityLifecycle ----------
+// ---------- run_self_test, kind activity ----------
 
-func TestHandleTestActivityLifecycle_HappyPath(t *testing.T) {
+func TestRunSelfTestActivity_HappyPath(t *testing.T) {
 	var reqCount atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := reqCount.Add(1)
@@ -578,7 +673,7 @@ func TestHandleTestActivityLifecycle_HappyPath(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"slug": "test-slug", "name": "Test"})
 
-	result, err := handleTestActivityLifecycle(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestActivity), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -594,7 +689,7 @@ func TestHandleTestActivityLifecycle_HappyPath(t *testing.T) {
 	}
 }
 
-func TestHandleTestActivityLifecycle_CreateFails(t *testing.T) {
+func TestRunSelfTestActivity_CreateFails(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -605,7 +700,7 @@ func TestHandleTestActivityLifecycle_CreateFails(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"slug": "test-slug", "name": "Test"})
 
-	result, err := handleTestActivityLifecycle(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestActivity), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -619,7 +714,7 @@ func TestHandleTestActivityLifecycle_CreateFails(t *testing.T) {
 	}
 }
 
-func TestHandleTestActivityLifecycle_UpdateOngoingFails(t *testing.T) {
+func TestRunSelfTestActivity_UpdateOngoingFails(t *testing.T) {
 	var reqCount atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqCount.Add(1)
@@ -643,7 +738,7 @@ func TestHandleTestActivityLifecycle_UpdateOngoingFails(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"slug": "test-slug", "name": "Test"})
 
-	result, err := handleTestActivityLifecycle(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestActivity), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -666,10 +761,9 @@ func TestHandleTestActivityLifecycle_UpdateOngoingFails(t *testing.T) {
 	}
 }
 
-// TestHandleTestActivityLifecycle_VerifyMismatchIsError ensures a state
-// mismatch during verification is reported as an MCP error, not a success
-// result with a buried failure line.
-func TestHandleTestActivityLifecycle_VerifyMismatchIsError(t *testing.T) {
+// A state mismatch during verification is reported as an MCP error, not a
+// success result with a buried failure line.
+func TestRunSelfTestActivity_VerifyMismatchIsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/activities":
@@ -688,7 +782,7 @@ func TestHandleTestActivityLifecycle_VerifyMismatchIsError(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"slug": "test-slug", "name": "Test", "cleanup": false})
 
-	result, err := handleTestActivityLifecycle(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestActivity), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -701,10 +795,10 @@ func TestHandleTestActivityLifecycle_VerifyMismatchIsError(t *testing.T) {
 	}
 }
 
-// TestHandleTestActivityLifecycle_VerifyFetchErrorIsError covers the
+// TestRunSelfTestActivity_VerifyFetchErrorIsError covers the
 // verifyActivityState fetch-error branch: a 500 on the verification GET must
 // mark the lifecycle as an MCP error with a FAIL step line.
-func TestHandleTestActivityLifecycle_VerifyFetchErrorIsError(t *testing.T) {
+func TestRunSelfTestActivity_VerifyFetchErrorIsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/activities":
@@ -724,7 +818,7 @@ func TestHandleTestActivityLifecycle_VerifyFetchErrorIsError(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"slug": "test-slug", "name": "Test", "cleanup": false})
 
-	result, err := handleTestActivityLifecycle(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestActivity), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -737,7 +831,7 @@ func TestHandleTestActivityLifecycle_VerifyFetchErrorIsError(t *testing.T) {
 	}
 }
 
-func TestHandleTestActivityLifecycle_CleanupSkipped(t *testing.T) {
+func TestRunSelfTestActivity_CleanupSkipped(t *testing.T) {
 	var reqCount atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := reqCount.Add(1)
@@ -762,7 +856,7 @@ func TestHandleTestActivityLifecycle_CleanupSkipped(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"slug": "test-slug", "name": "Test", "cleanup": false})
 
-	result, err := handleTestActivityLifecycle(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestActivity), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -773,9 +867,9 @@ func TestHandleTestActivityLifecycle_CleanupSkipped(t *testing.T) {
 	}
 }
 
-// ---------- handleTestNotification ----------
+// ---------- run_self_test, kind notification ----------
 
-func TestHandleTestNotification_Success(t *testing.T) {
+func TestRunSelfTestNotification_Success(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/notifications" {
 			w.WriteHeader(http.StatusNotFound)
@@ -788,7 +882,7 @@ func TestHandleTestNotification_Success(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"title": "Test Title", "body": "Test Body"})
 
-	result, err := handleTestNotification(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestNotification), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -802,7 +896,7 @@ func TestHandleTestNotification_Success(t *testing.T) {
 	}
 }
 
-func TestHandleTestNotification_PushFalseInBody(t *testing.T) {
+func TestRunSelfTestNotification_PushFalseInBody(t *testing.T) {
 	var receivedBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -814,7 +908,7 @@ func TestHandleTestNotification_PushFalseInBody(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"title": "Test", "body": "Body", "push": false})
 
-	_, err := handleTestNotification(context.Background(), req, api)
+	_, err := handleRunSelfTest(context.Background(), withKind(req, selfTestNotification), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -831,9 +925,9 @@ func TestHandleTestNotification_PushFalseInBody(t *testing.T) {
 	}
 }
 
-// ---------- handleTestEmail ----------
+// ---------- run_self_test, kind email ----------
 
-func TestHandleTestEmail_Success(t *testing.T) {
+func TestRunSelfTestEmail_Success(t *testing.T) {
 	var receivedBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/emails" {
@@ -850,7 +944,7 @@ func TestHandleTestEmail_Success(t *testing.T) {
 	api := client.NewAPIClient(srv.URL, "test-token")
 	req := newReq(map[string]any{"to": "user@example.com", "subject": "Hi", "body": "Hello"})
 
-	result, err := handleTestEmail(context.Background(), req, api)
+	result, err := handleRunSelfTest(context.Background(), withKind(req, selfTestEmail), api)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -874,7 +968,7 @@ func TestHandleTestEmail_Success(t *testing.T) {
 	}
 }
 
-func TestHandleTestEmail_Defaults(t *testing.T) {
+func TestRunSelfTestEmail_Defaults(t *testing.T) {
 	var receivedBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -888,7 +982,7 @@ func TestHandleTestEmail_Defaults(t *testing.T) {
 	// Only `to` provided - subject and body must fall back to the defaults.
 	req := newReq(map[string]any{"to": "user@example.com"})
 
-	if _, err := handleTestEmail(context.Background(), req, api); err != nil {
+	if _, err := handleRunSelfTest(context.Background(), withKind(req, selfTestEmail), api); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -903,7 +997,7 @@ func TestHandleTestEmail_Defaults(t *testing.T) {
 	}
 }
 
-func TestHandleTestEmail_MissingToIsError(t *testing.T) {
+func TestRunSelfTestEmail_MissingToIsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("server must not be called when required `to` is missing")
 		w.WriteHeader(http.StatusBadRequest)
@@ -911,7 +1005,7 @@ func TestHandleTestEmail_MissingToIsError(t *testing.T) {
 	defer srv.Close()
 
 	api := client.NewAPIClient(srv.URL, "test-token")
-	result, err := handleTestEmail(context.Background(), newReq(map[string]any{"subject": "Hi"}), api)
+	result, err := handleRunSelfTest(context.Background(), withKind(newReq(map[string]any{"subject": "Hi"}), selfTestEmail), api)
 	if err != nil {
 		t.Fatalf("expected a nil Go error, got: %v", err)
 	}
@@ -920,7 +1014,7 @@ func TestHandleTestEmail_MissingToIsError(t *testing.T) {
 	}
 }
 
-func TestHandleTestEmail_ServerError(t *testing.T) {
+func TestRunSelfTestEmail_ServerError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		w.Write([]byte(`{"title":"boom"}`))
@@ -928,7 +1022,7 @@ func TestHandleTestEmail_ServerError(t *testing.T) {
 	defer srv.Close()
 
 	api := client.NewAPIClient(srv.URL, "test-token")
-	result, err := handleTestEmail(context.Background(), newReq(map[string]any{"to": "user@example.com"}), api)
+	result, err := handleRunSelfTest(context.Background(), withKind(newReq(map[string]any{"to": "user@example.com"}), selfTestEmail), api)
 	if err != nil {
 		t.Fatalf("expected a nil Go error, got: %v", err)
 	}

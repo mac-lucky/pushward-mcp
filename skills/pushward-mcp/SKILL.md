@@ -368,8 +368,10 @@ organizations: tell the user, only they can unset the key. Never ask for the key
 When the task is building an integration rather than notifying the user, ground it first:
 `get_pushward_docs {"kind": "index"}` for the map, then `kind: "full"` with a `section`, or
 `kind: "api_openapi"` for exact schemas, and `get_pushward_best_practices` (topics
-`integration`, `live-activity`, `relay-provider`, `email`). The `test_activity_lifecycle`,
-`test_notification` and `test_health` tools exercise the real API in one call. A local stdio
+`integration`, `live-activity`, `relay-provider`, `email`). `run_self_test` checks the setup
+against the real API in one call, with `kind` set to `notification`, `activity` (a throwaway
+Live Activity, created, run and deleted) or `email`; `get_health` says whether the API is up.
+Neither is a way to send real content. A local stdio
 server also has `relay_<provider>` tools and `relay_universal` for replaying webhooks through
 the relay; the hosted server does not. Both take the relay's URL overrides as optional
 arguments (`channels`, `priority`, `level`, `ack`, `ack_repeat`, `ack_expire`, `retract`), plus

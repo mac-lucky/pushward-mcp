@@ -53,11 +53,20 @@ const (
 // webhook, so the button needs somewhere to point even in a test.
 const placeholderToggleURL = "https://example.com/pw/toggle"
 
-// lifecycleTemplates is the set of content templates the test_activity_lifecycle
-// tool advertises. It is the builder keys rather than a second list, so the enum
+// lifecycleTemplates is the set of content templates run_self_test's activity
+// kind advertises. It is the builder keys rather than a second list, so the enum
 // cannot offer a template buildTestContent has no fields for. Sorted, so the
 // order an agent sees does not move between builds.
 var lifecycleTemplates = slices.Sorted(maps.Keys(testContentBuilders))
+
+// The run_self_test kinds, in the order the enum lists them.
+const (
+	selfTestNotification = "notification"
+	selfTestActivity     = "activity"
+	selfTestEmail        = "email"
+)
+
+var selfTestKinds = []string{selfTestNotification, selfTestActivity, selfTestEmail}
 
 // relayTestProviders is the set of providers accepted by the test_relay_provider
 // tool's enum. Every entry must have a fixture in testPayloads - enforced by
@@ -96,46 +105,15 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 	// relay is nil in http/remote mode; derive the gate from it so the enable
 	// state has a single source (the presence of a relay client).
 	relayEnabled := relay != nil
-	healthDesc := "Check health of the PushWard API endpoint"
-	if relayEnabled {
-		healthDesc = "Check health of both PushWard API and Relay endpoints"
-	}
-	// test_health
-	s.AddTool(
-		mcp.NewTool("test_health",
-			mcp.WithDescription(healthDesc),
-			mcp.WithReadOnlyHintAnnotation(true),
-			mcp.WithOpenWorldHintAnnotation(true),
-		),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return handleTestHealth(ctx, api, relay)
-		},
-	)
-
-	// get_ready - kept as a composite because /ready is filtered out of the
-	// public OpenAPI spec the generator consumes (PublicOperationIDs in
-	// pushward-server/internal/api/openapi_filter.go).
-	s.AddTool(
-		mcp.NewTool("get_ready",
-			mcp.WithDescription("Check API readiness (GET /ready)"),
-			mcp.WithReadOnlyHintAnnotation(true),
-			mcp.WithOpenWorldHintAnnotation(true),
-		),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			raw, err := api.GetReady(ctx)
-			if err != nil {
-				return mcp.NewToolResultError(err.Error()), nil
-			}
-			return mcp.NewToolResultText(string(raw)), nil
-		},
-	)
 
 	// list_scheduled_notifications - hand-written for its status/limit/cursor
 	// query parameters, which the generator does not emit.
 	s.AddTool(
 		mcp.NewTool("list_scheduled_notifications",
-			mcp.WithDescription("List scheduled notifications. status=scheduled (default) lists pending ones, soonest first, including repeating (cron) schedules; sent and failed (kept 7 days), canceled (kept 24 hours) or all list history, latest first. Pass next_cursor from a previous page as cursor to page on."),
+			mcp.WithDescription("List the account's scheduled notifications, one page at a time. status=scheduled (default) lists pending ones, soonest first, including repeating (cron) schedules; sent and failed (kept 7 days), canceled (kept 24 hours) or all list history, latest first. Pass next_cursor from a previous page as cursor to page on. An integration key sees only the schedules it created. get_scheduled_notification reads one by id, and cancel_scheduled_notification stops one."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("status", mcp.Enum("scheduled", "sent", "failed", "canceled", "all"), mcp.Description("Which schedules to list (default scheduled)")),
 			mcp.WithNumber("limit", mcp.Description("Maximum results (default 50) (min: 1, max: 100)"), mcp.Min(1), mcp.Max(100)),
@@ -183,6 +161,8 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 		mcp.NewTool("get_notification_answer",
 			mcp.WithDescription("Read the answer to a notification sent with at least one action without a url (create_notification returned answerable=true): {notification_id, status pending|answered, action_id, text (typed reply of a text_input action), answered_at}. wait_seconds holds the request until the answer arrives; for longer waits use wait_for_answer with notification_id."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithNumber("notification_id", mcp.Required(), mcp.Description("Notification id from create_notification, or notification_id of a sent scheduled notification")),
 			mcp.WithNumber("wait_seconds", mcp.Description("Seconds to wait for a pending answer (default 0) (min: 0, max: 25)"), mcp.Min(0), mcp.Max(25)),
@@ -206,6 +186,8 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 		mcp.NewTool("wait_for_answer",
 			mcp.WithDescription("Wait for a human answer, given exactly one of slug or notification_id. slug: an approval Live Activity, until content.answer appears (a server-recorded option was tapped, or on_expire fired at the deadline); rides out preempted stretches (only ended is final) and returns {state, answered, answer {option, at, by}}. slug can also name a checklist Live Activity: then it waits until an item is ticked or unticked, or the activity ends, and returns {state, changed, checked, total, items [{id, label, checked}]}; ticks can land between two calls, so pass the ids you last saw checked as seen_checked and it returns at once when the list has moved on from them. A list sent with auto_end: false never returns ended by itself: once every item is checked, only an untick or your own end moves it. notification_id: a notification sent with url-less actions, until one is tapped; returns {state, answered, answer {notification_id, status, action_id, text, answered_at}}, where text is the typed reply of a text_input action. A timeout, or an activity that ended unanswered, comes back as answered=false (changed=false on a checklist) with a reason, not an error. Actions and options carrying their own url never record an answer - only url-less (server-recorded) ones and deadline expiry resolve. To react to the answers of many notifications, follow list_notification_answers rather than one wait per notification."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug", mcp.Description("Slug of the approval or checklist activity to watch")),
 			mcp.WithNumber("notification_id", mcp.Description("Id of the notification to watch")),
@@ -220,81 +202,57 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 		},
 	)
 
-	// test_activity_lifecycle
+	// run_self_test - one setup check per kind. Each kind's arguments are
+	// optional in the schema and required by its handler, which is what the
+	// kind's own tool used to enforce.
 	s.AddTool(
-		mcp.NewTool("test_activity_lifecycle",
-			mcp.WithDescription("Run a full activity lifecycle: create -> start (ongoing) -> end (ended) -> verify -> optionally delete"),
-			// Deletes the activity it created (cleanup defaults to true), so the
-			// destructive default is correct here; keep it explicit alongside the
-			// idempotent/open-world hints.
+		mcp.NewTool("run_self_test",
+			mcp.WithDescription("Check the PushWard setup with real requests, one kind at a time. kind notification sends one test notification (title and body required) that is only stored in the app's inbox unless push is true. kind activity runs a throwaway Live Activity through create, ongoing, a state check, ended, a second check and delete (slug and name required; template picks the card, generic by default; cleanup=false keeps it; tap_action_url adds a tap target): it starts a real Live Activity on the user's devices, whose ended card can stay on the Lock Screen after the run, and it deletes the activity, so use a slug no real activity has. kind email sends one plain-text test email to a verified recipient (to required; subject and body have defaults). It is a setup check, not the way to send real content: use create_notification, create_activity with update_activity, or send_email for that. Each run spends quota like the real call. kind activity returns one line per step and is a tool error when any step fails; the other kinds return the API response."),
+			// The activity kind deletes the activity it made (and whatever
+			// activity already had that slug), and every run sends again.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(true),
+			mcp.WithIdempotentHintAnnotation(false),
 			mcp.WithOpenWorldHintAnnotation(true),
-			mcp.WithString("slug",
+			mcp.WithString("kind",
 				mcp.Required(),
-				mcp.Description("Activity slug (must be unique)"),
+				mcp.Description("Which check to run: notification, activity or email"),
+				mcp.Enum(selfTestKinds...),
+			),
+			mcp.WithString("title",
+				mcp.Description("kind notification: notification title (required for that kind)"),
+			),
+			mcp.WithString("body",
+				mcp.Description("kind notification: notification body text (required for that kind). kind email: plain-text body (default: \"This is a test email from the PushWard MCP server.\")"),
+			),
+			mcp.WithBoolean("push",
+				mcp.Description("kind notification: also push it to the devices (default: false, stored in the inbox only)"),
+			),
+			mcp.WithString("slug",
+				mcp.Description("kind activity: slug of the throwaway activity (required for that kind). The run updates it and, with cleanup, deletes it, so pick one no real activity has."),
 			),
 			mcp.WithString("name",
-				mcp.Required(),
-				mcp.Description("Human-readable activity name"),
+				mcp.Description("kind activity: activity name shown on the card (required for that kind)"),
 			),
 			mcp.WithString("template",
-				mcp.Description("Content template (default: generic). media runs the player card through the same lifecycle: playing at the halfway mark, then stopped, with a play_pause control pointing at tap_action_url or a placeholder https URL."),
+				mcp.Description("kind activity: content template (default: generic). media runs the player card through the same lifecycle: playing at the halfway mark, then stopped, with a play_pause control pointing at tap_action_url or a placeholder https URL."),
 				mcp.Enum(lifecycleTemplates...),
 			),
 			mcp.WithBoolean("cleanup",
-				mcp.Description("Delete the activity after test (default: true)"),
+				mcp.Description("kind activity: delete the activity after the run (default: true)"),
 			),
 			mcp.WithString("tap_action_url",
-				mcp.Description("Optional. If set, the test content includes tap_action: {url: ...} so the lifecycle exercises Live Activity tap routing (foreground HTTPS URLs open in-app; custom schemes route cross-app)."),
+				mcp.Description("kind activity: optional. If set, the test content includes tap_action: {url: ...} so the run exercises Live Activity tap routing (foreground HTTPS URLs open in-app; custom schemes route cross-app)."),
 			),
-		),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return handleTestActivityLifecycle(ctx, req, api)
-		},
-	)
-
-	// test_notification
-	s.AddTool(
-		mcp.NewTool("test_notification",
-			mcp.WithDescription("Create a test notification with standard fields"),
-			mcp.WithDestructiveHintAnnotation(false),
-			mcp.WithOpenWorldHintAnnotation(true),
-			mcp.WithString("title",
-				mcp.Required(),
-				mcp.Description("Notification title"),
-			),
-			mcp.WithString("body",
-				mcp.Required(),
-				mcp.Description("Notification body text"),
-			),
-			mcp.WithBoolean("push",
-				mcp.Description("Whether to send an APNs push (default: false)"),
-			),
-		),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return handleTestNotification(ctx, req, api)
-		},
-	)
-
-	// test_email
-	s.AddTool(
-		mcp.NewTool("test_email",
-			mcp.WithDescription("Send a test transactional email (plain text) to a verified recipient. The `to` address must already be a verified, non-unsubscribed recipient of the account."),
-			mcp.WithDestructiveHintAnnotation(false),
-			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("to",
-				mcp.Required(),
-				mcp.Description("Recipient address. Must be a verified, non-unsubscribed recipient of the calling account."),
+				mcp.Description("kind email: recipient address (required for that kind). Must be a verified, non-unsubscribed recipient of the calling account."),
 			),
 			mcp.WithString("subject",
-				mcp.Description("Email subject (default: \"PushWard MCP test email\")"),
-			),
-			mcp.WithString("body",
-				mcp.Description("Plain-text body (default: \"This is a test email from the PushWard MCP server.\")"),
+				mcp.Description("kind email: email subject (default: \"PushWard MCP test email\")"),
 			),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return handleTestEmail(ctx, req, api)
+			return handleRunSelfTest(ctx, req, api)
 		},
 	)
 
@@ -303,7 +261,7 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 	if relayEnabled {
 		s.AddTool(
 			mcp.NewTool("test_relay_provider",
-				mcp.WithDescription("Send a standard test payload to a relay provider and verify the response"),
+				mcp.WithDescription("Post a fixed sample webhook for one provider to the relay and return the relay's answer, to check that provider's route end to end. The relay turns it into whatever that provider's real webhook makes (a notification or a Live Activity on the user's devices), so it is a real send; relay_<provider> takes your own payload instead."),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(true),
 				mcp.WithString("provider",
@@ -358,7 +316,7 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 	// end_activity
 	s.AddTool(
 		mcp.NewTool("end_activity",
-			mcp.WithDescription("End an activity by slug. Fetches the current content to preserve the template, then transitions to ended state."),
+			mcp.WithDescription("End a running Live Activity by slug, with reason as its final state text. It reads the stored content, keeps it with the new state text and sets state ended, which pushes the end to every device; the ended card stays on the Lock Screen until its dismissal_ttl or ended_ttl runs out, 4 hours at most. Prefer it over update_activity with state ended: it carries over the stored template and content and leaves out what a checklist or code card must not get back (the items, live_progress). Use delete_activity instead to remove the card at once. An activity that already ended is left as it is. content_json sends your own final content (template included) instead of the stored one. The activity stays stored, so update_activity with state ongoing can start it again. Returns a one-line confirmation."),
 			// A state transition, not a data deletion; re-ending an ended activity
 			// is a no-op, so this is non-destructive and idempotent.
 			mcp.WithDestructiveHintAnnotation(false),
@@ -385,8 +343,10 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 	// OpenAPI query parameters.
 	s.AddTool(
 		mcp.NewTool("get_activity",
-			mcp.WithDescription("Get a single activity by slug. Set include_log_backlog=true to also return the server-accumulated rolling log history (log template only; sent as ?include=log_backlog)."),
+			mcp.WithDescription("Read one Live Activity by slug: name, state, priority, TTLs, timestamps and the full stored content, including what the server fills in, such as an approval's answer or a checklist's ticks. state is ongoing, ended, or preempted (moved off the devices to make room for a higher-priority one, or swiped away by the user; update_activity with state ongoing brings it back). Read it before an update_activity merge patch to see what is stored, or once to check an answer; to block until an answer or tick lands use wait_for_answer, and to find slugs list_activities. include_log_backlog=true also returns the rolling log history the server keeps for a log-template activity (up to 1000 lines, newest first). Sends nothing to the devices."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug",
 				mcp.Required(),
@@ -404,8 +364,10 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 	// list_activities (enhanced, replaces generated version)
 	s.AddTool(
 		mcp.NewTool("list_activities",
-			mcp.WithDescription("List activities with optional filtering and summary mode. Walks the server's cursor pagination automatically and returns the aggregated result (capped at ~2000 activities). Without parameters, returns the full JSON for every page concatenated."),
+			mcp.WithDescription("List the account's Live Activities, optionally filtered by state (ongoing, ended, preempted) or source (a slug prefix: grafana matches grafana-... and grafana_... slugs). summary=true returns one compact row per activity (slug, name, state, priority, age, template), the cheap way to find a slug; without it each activity comes back as its full stored JSON. Use get_activity for one activity's full content, and bulk_end_activities to end everything a filter matches. It walks every page itself, up to about 2000 activities (a note says when it stopped there), and limit caps the rows returned. Sends nothing to the devices."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("state",
 				mcp.Description("Filter by activity state"),
@@ -429,8 +391,11 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 	// bulk_end_activities
 	s.AddTool(
 		mcp.NewTool("bulk_end_activities",
-			mcp.WithDescription("End multiple activities matching filters. At least one filter is required. Defaults to dry-run - pass confirm=true to actually end matching activities."),
+			mcp.WithDescription("End every activity that matches the filters, for example the cards a crashed job left running. At least one filter is required: state (ongoing or preempted), source (a slug prefix before - or _) or slug_prefix. Without confirm=true it is a dry run that changes nothing and returns how many would end and up to 10 of their slugs; show that to the user, then call again with confirm=true. Each match is ended the way end_activity does it (stored content kept, reason as the final state text, the end pushed to every device); activities already ended are skipped and nothing is deleted. For one known slug use end_activity. Returns the slugs ended and any that failed."),
+			// Ends Live Activities across sources in one call, so clients
+			// should ask first; a repeat ends whatever matches by then.
 			mcp.WithDestructiveHintAnnotation(true),
+			mcp.WithIdempotentHintAnnotation(false),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("state",
 				mcp.Description("Filter by current state. \"ended\" is omitted because already-ended activities are skipped, making it a no-op filter."),
@@ -453,30 +418,6 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 			return handleBulkEndActivities(ctx, req, api)
 		},
 	)
-}
-
-func handleTestHealth(ctx context.Context, api *client.APIClient, relay *client.RelayClient) (*mcp.CallToolResult, error) {
-	var results []string
-
-	apiRaw, err := api.GetHealth(ctx)
-	if err != nil {
-		results = append(results, fmt.Sprintf("API: FAIL (%v)", err))
-	} else {
-		results = append(results, fmt.Sprintf("API: %s", string(apiRaw)))
-	}
-
-	// relay is nil when relay tools are disabled (http/remote mode) - only the
-	// API health is reported in that case.
-	if relay != nil {
-		relayRaw, _, err := relay.Base.DoJSON(ctx, "GET", "/health", nil)
-		if err != nil {
-			results = append(results, fmt.Sprintf("Relay: FAIL (%v)", err))
-		} else {
-			results = append(results, fmt.Sprintf("Relay: %s", string(relayRaw)))
-		}
-	}
-
-	return mcp.NewToolResultText(strings.Join(results, "\n")), nil
 }
 
 // wait_for_answer's minimum spacing between polls and its wait bounds,
@@ -912,7 +853,26 @@ func runWait(ctx context.Context, req mcp.CallToolRequest, tool, waitingFor, tar
 	}
 }
 
-func handleTestActivityLifecycle(ctx context.Context, req mcp.CallToolRequest, api *client.APIClient) (*mcp.CallToolResult, error) {
+// handleRunSelfTest runs the check kind names. An unknown kind sends nothing.
+func handleRunSelfTest(ctx context.Context, req mcp.CallToolRequest, api *client.APIClient) (*mcp.CallToolResult, error) {
+	kind, err := req.RequireString("kind")
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
+	switch kind {
+	case selfTestNotification:
+		return selfTestSendNotification(ctx, req, api)
+	case selfTestActivity:
+		return selfTestActivityLifecycle(ctx, req, api)
+	case selfTestEmail:
+		return selfTestSendEmail(ctx, req, api)
+	}
+	return mcp.NewToolResultError(fmt.Sprintf("unknown kind %q: use one of %s", kind, strings.Join(selfTestKinds, ", "))), nil
+}
+
+// selfTestActivityLifecycle runs a throwaway activity through create, ongoing,
+// a state check, ended, a second check and (with cleanup) delete.
+func selfTestActivityLifecycle(ctx context.Context, req mcp.CallToolRequest, api *client.APIClient) (*mcp.CallToolResult, error) {
 	slug, err := req.RequireString("slug")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -1169,7 +1129,9 @@ func buildTestContent(tmpl string, progress float64, state, tapURL string) json.
 	return data
 }
 
-func handleTestNotification(ctx context.Context, req mcp.CallToolRequest, api *client.APIClient) (*mcp.CallToolResult, error) {
+// selfTestSendNotification sends one test notification, inbox only unless
+// push is true.
+func selfTestSendNotification(ctx context.Context, req mcp.CallToolRequest, api *client.APIClient) (*mcp.CallToolResult, error) {
 	title, err := req.RequireString("title")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -1192,7 +1154,8 @@ func handleTestNotification(ctx context.Context, req mcp.CallToolRequest, api *c
 	return mcp.NewToolResultText(string(raw)), nil
 }
 
-func handleTestEmail(ctx context.Context, req mcp.CallToolRequest, api *client.APIClient) (*mcp.CallToolResult, error) {
+// selfTestSendEmail sends one plain-text test email.
+func selfTestSendEmail(ctx context.Context, req mcp.CallToolRequest, api *client.APIClient) (*mcp.CallToolResult, error) {
 	to, err := req.RequireString("to")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil

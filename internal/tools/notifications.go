@@ -25,6 +25,8 @@ func registerNotificationTools(s *mcpserver.MCPServer, api *client.APIClient) {
 				"Then pass each response's cursor as after, with wait_seconds to hold the call until the next answer lands; when the time runs out it returns no items and the same cursor (it can also come back early with none: call again). A full page (limit items) means more are waiting, so call again at once. For one notification, wait_for_answer is simpler. "+
 				"Two waits run at once per integration key (or app token); past that it returns 429 answer_wait.limit_exceeded, so retry shortly or call without wait_seconds. An integration key reads only the answers to notifications it sent, whichever organization member answered; the app token reads the whole account's."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("after", mcp.Description("The cursor of the previous response, passed as it is (an opaque string). With no cursor yet, leave it out to start from now, or pass the answer_cursor of your first answerable create_notification."), mcp.MaxLength(64)),
 			mcp.WithNumber("wait_seconds", mcp.Description("Seconds to hold the call while no answer has arrived after the cursor (default 0) (min: 0, max: 25). Ignored without after."), mcp.Min(0), mcp.Max(25)),

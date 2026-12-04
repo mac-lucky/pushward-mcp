@@ -12,10 +12,10 @@ The tools wrap two HTTP surfaces:
   and a dozen others (`relay_<provider>` tools), or any other JSON payload posted to the
   relay root URL (`relay_universal`).
 
-On top of those there are a few composite `test_` tools for common flows (a full activity
-lifecycle, a notification round-trip, a health check) and `get_pushward_docs` /
-`get_pushward_best_practices`, which load the API reference and integration notes into the
-agent's context.
+On top of those there is `run_self_test`, which checks a setup with real calls (a test
+notification, a throwaway Live Activity run from create to delete, or a test email), and
+`get_pushward_docs` / `get_pushward_best_practices`, which load the API reference and
+integration notes into the agent's context.
 
 ## Tools
 
@@ -27,10 +27,10 @@ agent's context.
 | Acknowledged alerts | `get_notification_receipt`, `wait_for_ack`, `cancel_notification_receipt`, `cancel_notification_receipts_by_tag`, for notifications sent with `acknowledge`, which repeat until someone taps an action or they expire |
 | Widgets | `create_widget`, `update_widget`, `get_widget`, `list_widgets`, `delete_widget` |
 | Mutes | `create_mute`, `list_mutes`, `delete_mute`: pause PushWard or silence one source or activity on every device of the account, for a while, until removed, or in a daily window. `*` mutes everything except critical alerts. They need the key's `account` permission (read to list, manage to change), which no key has until the user grants it in the app |
-| Account and health | `get_me`, `get_health`, `get_ready` |
+| Account and health | `get_me`, `get_health` |
 | Integration keys | `create_integration_key`, `list_integration_keys`, `update_integration_key`, `roll_integration_key`, `revoke_integration_key`. These only work with the account's default key: it can create keys up to its own permission levels (with optional activity and widget slug limits and an expiry) and manage the others, but not a default key. Keys it creates keep working after the default key is revoked or rolled, and after the MCP client is disconnected, so an agent connected with the default key can hand out credentials that outlive its session |
-| Email | `send_email`, `test_email` |
-| Composite tests | `test_activity_lifecycle`, `test_notification`, `test_health`, `test_relay_provider` |
+| Email | `send_email` |
+| Setup checks | `run_self_test` (`kind` is `notification`, `activity` or `email`), `test_relay_provider` (stdio only) |
 | Docs | `get_pushward_docs`, `get_pushward_best_practices` |
 | Relay (stdio only) | `relay_<provider>` for ArgoCD, Backrest, Bazarr, Changedetection.io, Forgejo, Gatus, Gitea, Grafana, Jellyfin, Komodo, Overseerr, Paperless-ngx, Prowlarr, Proxmox VE, Radarr, Sonarr, Unmanic and Uptime Kuma; `relay_universal` POSTs any other JSON to the relay root URL, which hands a payload it recognises to that provider's route and maps the rest through the universal presets or into one plain notification (`source`, `channels`, `priority` and `level` go on the query string) |
 

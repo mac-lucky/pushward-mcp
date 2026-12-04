@@ -26,6 +26,8 @@ func registerDocsTools(s *mcpserver.MCPServer) {
 				"Start with kind=\"index\" to see what exists, then pull kind=\"full\" (optionally narrowed with section) for guides and examples, "+
 				"or kind=\"api_openapi\" / kind=\"relay_openapi\" for exact request/response schemas. Content is embedded and offline-safe."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			// Serves go:embed bundled content - no network, closed domain.
 			mcp.WithOpenWorldHintAnnotation(false),
 			mcp.WithString("kind",
@@ -53,6 +55,8 @@ func registerDocsTools(s *mcpserver.MCPServer) {
 				"Call this BEFORE implementing a PushWard integration, a Live Activity, or a relay provider hookup. "+
 				"Omit topic for the whole guide, or pass a topic to get just that part."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			// Serves go:embed bundled content - no network, closed domain.
 			mcp.WithOpenWorldHintAnnotation(false),
 			mcp.WithString("topic",

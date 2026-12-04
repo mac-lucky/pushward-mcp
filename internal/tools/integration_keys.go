@@ -71,6 +71,8 @@ func registerIntegrationKeyTools(s *mcpserver.MCPServer, api *client.APIClient) 
 		mcp.NewTool("list_integration_keys",
 			mcp.WithDescription("List this account's active integration keys, newest first, without their secrets: id, name, permissions (one level per resource), activity_slugs, widget_slugs, expires_at, created_at, last_used_at. The one with is_default=true is the default key. Only the account's default key can do this."),
 			mcp.WithReadOnlyHintAnnotation(true),
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

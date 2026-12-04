@@ -18,12 +18,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// create_activity
 	s.AddTool(
 		mcp.NewTool("create_activity",
-			mcp.WithDescription("Create activity"),
-			// Create/send is additive, not destructive; override the destructiveHint:true
-			// default so clients don't treat it as a data-clobbering operation.
+			mcp.WithDescription("Register a Live Activity by slug, the step before update_activity starts and drives it on the user's devices. Creating it sends nothing: a new activity is stored in state ended without content, and the first update_activity with state ongoing and content_json starts the card on every device. It is an upsert, so re-sending an existing slug refreshes its name, priority and TTLs in place (its target too, when sent) and calling it at the start of every run is safe. Use update_activity to change a running card, end_activity to finish it with a final state, delete_activity to remove it. priority (0-10, higher wins) decides which activities stay on the devices when more are ongoing than the limit allows: the server preempts the lowest. stale_ttl auto-ends an ongoing activity that stops getting updates, ended_ttl auto-deletes it once it has ended, and dismissal_ttl sets how long the ended card stays on the Lock Screen. An account holds up to 50 activities (409 activity.limit_exceeded). Needs the key's activities permission at manage (403 integration_key.permission_denied otherwise). Returns the stored activity."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithNumber("dismissal_ttl",
 				mcp.Description("Seconds after ENDED before the Live Activity leaves the iOS Lock Screen (0 = immediately, max 14400 = 4h). Unset: removal follows ended_ttl capped at 4h. Ignored for evicted (preempted) activities. (min: 0, max: 14400)"),
@@ -59,11 +59,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	s.AddTool(
 		mcp.NewTool("create_mute",
 			mcp.WithDescription("Mute or pause PushWard on every device of the account, e.g. \"pause PushWard for an hour\" (target *, applies_to both, until an hour from now) or \"mute sonarr until tomorrow\" (target sonarr). target is a notification source or activity slug, matched exactly, or * for everything except critical alerts; a mute on one specific source silences its critical alerts too. mode silent (the default) still delivers notifications, without sound, banner or screen wake; off sends no push. Either way the notification is kept in the app's list. While muted no new Live Activity starts for the target and running ones update without sound. until is an RFC 3339 time in the future, computed from the current time; leave it out to mute until delete_mute removes it. schedule mutes a daily window instead, e.g. {\"start_minute\": 1320, \"end_minute\": 420, \"time_zone\": \"Europe/Warsaw\"} for 22:00-07:00; critical alerts get through a * schedule, not a schedule on one source. Each target and applies_to holds one all-day mute (timed or until removed) and one daily window, and a new mute replaces the one of its kind with exactly what it sends: a second window replaces the first, \"mute sonarr for an hour\" turns a sonarr mute that lasted until removed into one that ends in an hour, and a left-out mode goes back to silent. Call list_mutes first and carry over what the user wants to keep. 422 mute.invalid for a bad field (an until not in the future, a schedule that starts where it ends), mute.time_zone_invalid for an unknown time zone, mute.limit_exceeded past 100 mutes. Needs the key's account permission at manage: every key starts without it, the default key included, and the user grants it in the PushWard app (403 integration_key.permission_denied otherwise)."),
-			// Create/send is additive, not destructive; override the destructiveHint:true
-			// default so clients don't treat it as a data-clobbering operation.
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("applies_to",
 				mcp.Required(),
@@ -97,12 +97,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// create_notification
 	s.AddTool(
 		mcp.NewTool("create_notification",
-			mcp.WithDescription("Create notification"),
-			// Create/send is additive, not destructive; override the destructiveHint:true
-			// default so clients don't treat it as a data-clobbering operation.
+			mcp.WithDescription("Send a push notification to the user's devices and keep it in the PushWard app's inbox. Use it when something happened that the user should hear about (a job finished or failed, an alert fired, a decision is needed); for progress they watch over minutes use a Live Activity (create_activity, then update_activity), for a later or repeating send create_scheduled_notification, and to check the setup run_self_test. Each call is a new notification, so a retry after an unclear failure can deliver it twice; collapse_id makes a later notification replace this one on the devices and lets retract_notifications take it back. push=false only stores it in the inbox, and level sets how hard it interrupts (passive, active, time-sensitive, critical). Actions without a url turn it into a question and the response has answerable=true: read the tap with wait_for_answer or get_notification_answer, or many answers with list_notification_answers. acknowledge repeats it until someone taps; the response then has a receipt to follow with wait_for_ack or get_notification_receipt. Counts against the monthly notification quota where the plan has one (429 quota.exceeded). Needs the key's notifications permission at send or above. Returns the stored notification with its id."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithIdempotentHintAnnotation(false),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithObject("acknowledge",
 				mcp.Description("Repeat the notification until someone acknowledges it: any tap on an action without a url that does not open the app (foreground false) counts, and when there is none the server adds an Acknowledge button (id pw_ack). Track it with GET /notifications/receipts/{id} (the response's receipt). Not with push false or level passive. At most 25 active per account. An empty object is ignored here: set at least one field, e.g. {\"repeat_seconds\": 60}."),
@@ -186,12 +186,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// create_scheduled_notification
 	s.AddTool(
 		mcp.NewTool("create_scheduled_notification",
-			mcp.WithDescription("Schedule notification"),
-			// Create/send is additive, not destructive; override the destructiveHint:true
-			// default so clients don't treat it as a data-clobbering operation.
+			mcp.WithDescription("Schedule a notification for later: once at send_at (RFC 3339, in the future and at most 365 days ahead), or repeating with recurrence ({cron, timezone}; sends at least 15 minutes apart; until or count ends the series). It takes the same fields as create_notification and validates them now, but nothing reaches the devices until a send time comes. Use it instead of keeping a timer in your own process; for an immediate send use create_notification. Up to 25 can be pending per account. Each send counts against the notification quota when it goes out, not when scheduled: a one-off send that finds the quota used up is marked failed, and a repeating schedule skips that send. A repeating schedule keeps one id for the whole series. Keep the returned id: get_scheduled_notification shows the status and, once sent, the notification_id to read answers or receipts with, and cancel_scheduled_notification stops it (purge=true when you replace it with a new one). Revoking the key that scheduled it cancels it. Needs the key's notifications permission at schedule. Returns the schedule with its id."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithIdempotentHintAnnotation(false),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithObject("acknowledge",
 				mcp.Description("Repeat the notification until someone acknowledges it: any tap on an action without a url that does not open the app (foreground false) counts, and when there is none the server adds an Acknowledge button (id pw_ack). Track it with GET /notifications/receipts/{id} (the response's receipt). Not with push false or level passive. At most 25 active per account. An empty object is ignored here: set at least one field, e.g. {\"repeat_seconds\": 60}."),
@@ -282,12 +282,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// create_widget
 	s.AddTool(
 		mcp.NewTool("create_widget",
-			mcp.WithDescription("Create widget"),
-			// Create/send is additive, not destructive; override the destructiveHint:true
-			// default so clients don't treat it as a data-clobbering operation.
+			mcp.WithDescription("Create a home screen widget by slug, or replace the one that already has that slug: an upsert that overwrites name, content and push_throttle, so repeating the same call changes nothing more. Use a widget for a value the user glances at (a gauge, a status, a count, a battery list); use update_widget to change part of an existing one, create_notification for an event and a Live Activity for progress. content_json is the full content and must include template; its parameter description lists the templates and their fields. Nothing shows until the user adds a PushWard widget on their device and picks this one by name. After that each change pushes a reload to their devices (push_throttle sets the minimum seconds between pushes) and counts as a widget update where the plan has a quota (429 quota.exceeded). An account holds up to 50 widgets (widget.limit_exceeded). Widget slugs are separate from activity slugs. Needs the key's widgets permission at write. Returns the stored widget."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("name",
 				mcp.Required(),
@@ -320,11 +320,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// delete_activity
 	s.AddTool(
 		mcp.NewTool("delete_activity",
-			mcp.WithDescription("Delete activity"),
+			mcp.WithDescription("Delete a Live Activity by slug, permanently. If it is ongoing, its card disappears from every device at once, with no final state shown; if it already ended, only the stored record goes and the card leaves when its own dismissal time comes. To finish a job so the user sees the outcome use end_activity instead; delete an activity that is no longer wanted, or to free one of the account's 50 activity slots. An unknown slug is a 404 and changes nothing. Needs the key's activities permission at manage. Returns \"deleted successfully\"."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(true),
 			mcp.WithIdempotentHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug",
 				mcp.Required(),
@@ -340,10 +341,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	s.AddTool(
 		mcp.NewTool("delete_mute",
 			mcp.WithDescription("Unmute: remove one mute by its id from list_mutes, e.g. to resume PushWard before a pause ends. 404 mute.not_found when the id is not one of this account's mutes. Needs the key's account permission at manage (403 integration_key.permission_denied otherwise)."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(true),
 			mcp.WithIdempotentHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("mute_id",
 				mcp.Required(),
@@ -358,11 +360,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// delete_widget
 	s.AddTool(
 		mcp.NewTool("delete_widget",
-			mcp.WithDescription("Delete widget"),
+			mcp.WithDescription("Delete a widget by slug, permanently. Widgets the user placed on their devices for it stop updating and go inert at their next refresh, so delete only one nobody needs: to change what it shows use update_widget, and to replace its content create_widget with the same slug. Frees one of the account's 50 widget slots. An unknown slug is a 404 and changes nothing. Needs the key's widgets permission at write. Returns \"deleted successfully\"."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(true),
 			mcp.WithIdempotentHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug",
 				mcp.Required(),
@@ -377,10 +380,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// get_health
 	s.AddTool(
 		mcp.NewTool("get_health",
-			mcp.WithDescription("Health check"),
+			mcp.WithDescription("Check that the PushWard API is up and ready to take requests. It answers {\"status\": \"ok\"}; an error or a timeout means the API is down or cannot be reached from this server. It neither uses nor checks the key, so call get_me to confirm the key works and to see its permissions and quota usage. Sends nothing to the devices."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -391,10 +396,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// get_me
 	s.AddTool(
 		mcp.NewTool("get_me",
-			mcp.WithDescription("Get current user profile"),
+			mcp.WithDescription("Read the account and key this connection acts as: user id and nickname, this month's usage against each quota (notifications, Live Activity updates, widget updates, emails; a limit left out means uncapped) with when the quotas reset, and the integration key's name, whether it is the account's default key, its permission level per resource and its slug limits. Call it to check that the connection works, to explain a 403 (a permission the key lacks) or a 429 quota.exceeded, or before the integration key tools, which only the default key may use. Sends nothing to the devices."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -405,10 +412,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// get_scheduled_notification
 	s.AddTool(
 		mcp.NewTool("get_scheduled_notification",
-			mcp.WithDescription("Get scheduled notification"),
+			mcp.WithDescription("Read one scheduled notification by the id create_scheduled_notification returned: its status (scheduled, sending, sent, failed or canceled), send_at, the recurrence of a repeating one, the notification fields and, once sent, notification_id (for get_notification_answer, get_notification_receipt or wait_for_answer) with the delivery outcome, or failure_reason when it failed. Use list_scheduled_notifications to find ids or browse by status; this reads one. Sent and failed schedules stay readable for 7 days, canceled ones for 24 hours. An integration key reads only the schedules it created. Sends nothing to the devices."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("id",
 				mcp.Required(),
@@ -423,10 +432,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// get_widget
 	s.AddTool(
 		mcp.NewTool("get_widget",
-			mcp.WithDescription("Get widget"),
+			mcp.WithDescription("Read one widget by slug: its name, the full stored content (template and fields), stale_after, push_throttle, created_at and updated_at. Read it before an update_widget patch to see what is stored, or to check what the user's widget shows; list_widgets lists every widget with its slug. Sends nothing to the devices. An unknown slug is a 404. Needs the key's widgets permission at read or above."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug",
 				mcp.Required(),
@@ -442,9 +453,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	s.AddTool(
 		mcp.NewTool("list_mutes",
 			mcp.WithDescription("List what is muted or paused on the account's devices, oldest first. Each mute has an id (pass it to delete_mute), target (a notification source or activity slug, or * for everything except critical alerts), applies_to (notifications, activities or both), mode (silent or off), until (RFC 3339, absent when it lasts until removed) and schedule (a daily window, absent when it is all day). Timed mutes that already ended are left out. Needs the key's account permission at read or above: every key starts without it, the default key included, and the user grants it in the PushWard app (403 integration_key.permission_denied otherwise)."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -455,10 +468,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// list_widgets
 	s.AddTool(
 		mcp.NewTool("list_widgets",
-			mcp.WithDescription("List widgets"),
+			mcp.WithDescription("List every widget on the account, each with its slug, name, full content, stale_after, push_throttle and timestamps. Use it to find a widget's slug or to see what each one shows before update_widget or delete_widget; get_widget reads a single one. Sends nothing to the devices. Needs the key's widgets permission at read or above."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
 			mcp.WithReadOnlyHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithDestructiveHintAnnotation(false),
+			mcp.WithIdempotentHintAnnotation(true),
 			mcp.WithOpenWorldHintAnnotation(true),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -469,12 +484,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// send_email
 	s.AddTool(
 		mcp.NewTool("send_email",
-			mcp.WithDescription("Send transactional email"),
-			// Create/send is additive, not destructive; override the destructiveHint:true
-			// default so clients don't treat it as a data-clobbering operation.
+			mcp.WithDescription("Send a transactional email to one recipient the account has verified, for something to read at a desk such as a report or a digest. The address must be a verified recipient that has not unsubscribed (403 otherwise): the owner adds and verifies recipients in the PushWard app, and an organization key reaches only the organization's own recipients. Use create_notification for anything that needs attention now, and run_self_test with kind email only to check the setup. The email goes out at once and cannot be recalled, and each send counts against the monthly email quota (429 quota.exceeded). Give html_body, text_body or both. The response is the email log record: check status (sent, bounced, complained, failed or suppressed) and delivery (all, or none with a reason) rather than trusting the 2xx, since a suppressed address comes back as delivery none instead of an error. Needs the key's emails permission at send."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
+			mcp.WithIdempotentHintAnnotation(false),
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("html_body",
 				mcp.Description("HTML body. Provide html_body, text_body, or both."),
@@ -499,15 +514,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// update_activity
 	s.AddTool(
 		mcp.NewTool("update_activity",
-			mcp.WithDescription("Update activity"),
-			// A merge-patch/replace update rewrites fields but is not data-destroying,
-			// and re-applying the same body is a no-op (idempotent). Without these,
-			// the unannotated default is destructiveHint:true, which makes clients
-			// gate every update behind a confirmation prompt.
+			mcp.WithDescription("Change a Live Activity's content or state by slug: the call that starts, drives and can end the card on the user's devices. content_json is a JSON merge patch on the stored content: send template plus the fields that change, null clears a field, a left-out field keeps its value, and arrays are replaced whole; its parameter description lists every template's fields. state ongoing starts the card on every device (or keeps it running), ended ends it, and leaving state out keeps the stored one (a preempted activity needs one of the two). Each call pushes to every device and, where the plan has a quota, counts as a Live Activity update (429 quota.exceeded; get_me shows usage), so update when something changed, not on a timer. Each move to ongoing from ended or preempted is a push-to-start, which iOS rations per phone and past its limit drops silently while the API still answers 2xx, so keep one activity running rather than restarting it. The slug must exist (404): create_activity registers it. To finish a card end_activity is simpler (it carries over the stored content and sets the final state text), delete_activity removes it at once, and get_activity reads what is stored. Also sets priority, an alert sound, the TTLs and, on organization keys, target or clear_target. Needs the key's activities permission at update or above. Returns the updated activity."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
 			mcp.WithIdempotentHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug",
 				mcp.Required(),
@@ -552,15 +564,12 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 	// update_widget
 	s.AddTool(
 		mcp.NewTool("update_widget",
-			mcp.WithDescription("Update widget"),
-			// A merge-patch/replace update rewrites fields but is not data-destroying,
-			// and re-applying the same body is a no-op (idempotent). Without these,
-			// the unannotated default is destructiveHint:true, which makes clients
-			// gate every update behind a confirmation prompt.
+			mcp.WithDescription("Change part of an existing widget by slug. content_json is a JSON merge patch on the stored content: send only the fields that change, null clears a field, a left-out field keeps its value, and arrays are replaced whole; its parameter description lists the templates and their fields. To switch template, send the new template with the fields it requires in the same patch (422 otherwise). name, stale_after, push_throttle and, on organization keys, target or clear_target change too when given. Each call pushes a reload to the devices that show the widget, no more often than push_throttle allows (an organization's widgets share one window of at least 60 seconds), and counts as a widget update where the plan has a quota (429 quota.exceeded), so update when the value changes rather than on a timer. The slug must exist (404): create_widget makes it, or replaces the whole content when you have all of it. Needs the key's widgets permission at write. Returns the updated widget."),
+			// All four hints are set (see hintsFor in cmd/generate): an unset
+			// one falls back to mcp-go's destructive, non-idempotent default.
+			mcp.WithReadOnlyHintAnnotation(false),
 			mcp.WithDestructiveHintAnnotation(false),
 			mcp.WithIdempotentHintAnnotation(true),
-			// Every tool proxies an external REST API (api.pushward.app), so its
-			// results cross a trust boundary - keep the open-world hint explicit.
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithString("slug",
 				mcp.Required(),

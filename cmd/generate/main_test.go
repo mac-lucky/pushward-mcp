@@ -348,6 +348,47 @@ func TestBuildRelayTools_SkipsHandwrittenRoutes(t *testing.T) {
 	}
 }
 
+// Every generated tool states all four hints from its method: a read is
+// read-only, not destructive and idempotent; a delete is destructive; a patch
+// is a repeatable non-destructive update; a POST adds something each time
+// unless it is an upsert. Each generated tool also gets a hand-written
+// description, since the spec summaries only restate the operation name.
+func TestBuildAPITools_Hints(t *testing.T) {
+	want := map[string]toolHints{
+		"GET":    {ReadOnly: true, Idempotent: true, OpenWorld: true},
+		"DELETE": {Destructive: true, Idempotent: true, OpenWorld: true},
+		"PATCH":  {Idempotent: true, OpenWorld: true},
+		"POST":   {OpenWorld: true},
+	}
+	upserts := map[string]bool{"create_activity": true, "create_widget": true, "create_mute": true}
+	tools := buildAPITools(apiSpec(t))
+	for _, tl := range tools {
+		w, ok := want[tl.Method]
+		if !ok {
+			t.Errorf("%s: no expected hints for method %s", tl.Name, tl.Method)
+			continue
+		}
+		if upserts[tl.Name] {
+			w.Idempotent = true
+		}
+		if tl.Hints != w {
+			t.Errorf("%s (%s): hints %+v, want %+v", tl.Name, tl.Method, tl.Hints, w)
+		}
+	}
+	for name := range upserts {
+		if !slices.ContainsFunc(tools, func(tl toolDef) bool { return tl.Name == name }) {
+			t.Errorf("upsert %s is not generated", name)
+		}
+	}
+	for path, item := range apiSpec(t).Paths {
+		for _, op := range item {
+			if !skipOperation(path, op) && toolDescriptions[op.OperationID] == "" {
+				t.Errorf("%s has no entry in toolDescriptions", op.OperationID)
+			}
+		}
+	}
+}
+
 func TestBuildAPITools_ExpectedSet(t *testing.T) {
 	tools := buildAPITools(apiSpec(t))
 	if len(tools) == 0 {

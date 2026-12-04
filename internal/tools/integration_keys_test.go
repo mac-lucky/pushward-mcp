@@ -305,7 +305,7 @@ func TestIntegrationKeyTools_RegisteredWithHints(t *testing.T) {
 	type hints struct{ readOnly, destructive, idempotent bool }
 	want := map[string]hints{
 		"create_integration_key": {false, false, false},
-		"list_integration_keys":  {true, false, false},
+		"list_integration_keys":  {true, false, true},
 		"revoke_integration_key": {false, true, true},
 		"update_integration_key": {false, true, true},
 		"roll_integration_key":   {false, true, false},
