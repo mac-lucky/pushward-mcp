@@ -26,7 +26,9 @@ import (
 //
 // The tools take the permissions object, not the legacy scope and
 // notifications/widgets/emails booleans the API still accepts; the server
-// refuses a body that mixes the two.
+// refuses a body that mixes the two. schedules is opt-in on the server: the
+// default key holds none until the user grants it in the app, and until then
+// asking for it here is refused as integration_key.grant_exceeded.
 
 // keyResource is one resource's levels, weakest first, and their description.
 type keyResource struct {
@@ -40,6 +42,7 @@ var integrationKeyLevels = map[string]keyResource{
 	"notifications": {[]string{"none", "send", "schedule"}, "send: POST /notifications and read answers; schedule: also scheduled notifications"},
 	"widgets":       {[]string{"none", "read", "write"}, "read: list and get widgets; write: also create, update and delete them"},
 	"emails":        {[]string{"none", "send"}, "send: send transactional emails to verified recipients"},
+	"schedules":     {[]string{"none", "read"}, "read: list and get every scheduled notification of the account, not only the key's own, those of other keys without actions and callback_url; needs no notifications level; the default key can grant it only after the user granted it to the default key in the app"},
 }
 
 func permissionsParam(doc string) mcp.ToolOption {
@@ -249,7 +252,7 @@ func optionalPermissions(req mcp.CallToolRequest) (map[string]string, error) {
 		return nil, fmt.Errorf("permissions must be an object like {\"notifications\": \"send\"}")
 	}
 	if len(m) == 0 {
-		return nil, fmt.Errorf("permissions is empty: name at least one of activities, notifications, widgets or emails")
+		return nil, fmt.Errorf("permissions is empty: name at least one of activities, notifications, widgets, emails or schedules")
 	}
 	p := make(map[string]string, len(m))
 	// Sorted so an input with several bad entries always reports the same one.
@@ -257,7 +260,7 @@ func optionalPermissions(req mcp.CallToolRequest) (map[string]string, error) {
 		raw := m[key]
 		r, known := integrationKeyLevels[key]
 		if !known {
-			return nil, fmt.Errorf("permissions.%s is not a resource: use activities, notifications, widgets or emails", key)
+			return nil, fmt.Errorf("permissions.%s is not a resource: use activities, notifications, widgets, emails or schedules", key)
 		}
 		level, isString := raw.(string)
 		if !isString || !slices.Contains(r.levels, level) {

@@ -110,7 +110,7 @@ func registerCompositeTools(s *mcpserver.MCPServer, api *client.APIClient, relay
 	// query parameters, which the generator does not emit.
 	s.AddTool(
 		mcp.NewTool("list_scheduled_notifications",
-			mcp.WithDescription("List the account's scheduled notifications, one page at a time. status=scheduled (default) lists pending ones, soonest first, including repeating (cron) schedules; sent and failed (kept 7 days), canceled (kept 24 hours) or all list history, latest first. Pass next_cursor from a previous page as cursor to page on. An integration key sees only the schedules it created. get_scheduled_notification reads one by id, and cancel_scheduled_notification stops one."),
+			mcp.WithDescription("List the account's scheduled notifications, one page at a time. status=scheduled (default) lists pending ones, soonest first, including repeating (cron) schedules; sent and failed (kept 7 days), canceled (kept 24 hours) or all list history, latest first. Pass next_cursor from a previous page as cursor to page on. An integration key sees only the schedules it created, unless its schedules permission is read: then it sees every one of the account, those of other keys and the app without actions and callback_url. get_scheduled_notification reads one by id, and cancel_scheduled_notification stops one (only the key's own)."),
 			mcp.WithReadOnlyHintAnnotation(true),
 			mcp.WithDestructiveHintAnnotation(false),
 			mcp.WithIdempotentHintAnnotation(true),

@@ -59,7 +59,10 @@ General rules for any code that talks to the PushWard REST API
   hours, and the owner sees it as canceled in the app. When you replace a
   schedule with a new one, cancel the old one with `?purge=true` so it leaves
   no canceled record. A key only sees and cancels what it scheduled itself,
-  and revoking the key deletes its pending ones.
+  and revoking the key deletes its pending ones. A key the user granted
+  `schedules: read` in the app also lists and reads every other schedule of
+  the account (without the other keys' `actions` and `callback_url`), for a
+  dashboard of upcoming sends; it still cancels only its own.
 - **Ask with a notification when a Live Activity is too much.** Leave `url` off
   a silent action and the server records the tap itself; add `text_input` to
   get a typed reply too. The create response says `answerable: true`. Read the

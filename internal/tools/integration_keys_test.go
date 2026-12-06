@@ -266,6 +266,45 @@ func TestIntegrationKeyTools_PassNewPermissionLevelsThrough(t *testing.T) {
 	}
 }
 
+// schedules is a permission the tools take, on create and update, at the
+// levels the server knows; an unknown level never reaches the server.
+func TestIntegrationKeyTools_SchedulesLevel(t *testing.T) {
+	ctx := context.Background()
+	api, calls := keyServer(t, http.StatusCreated, `{"id":"`+testKeyID+`","key":"hlk_new"}`)
+	r, _ := handleCreateIntegrationKey(ctx, newReq(map[string]any{
+		"name": "dashboard", "permissions": map[string]any{"schedules": "read"},
+	}), api)
+	if r.IsError || len(*calls) != 1 || string((*calls)[0].body["permissions"]) != `{"schedules":"read"}` {
+		t.Fatalf("create: %s, calls %+v", resultText(t, r), *calls)
+	}
+
+	api, calls = keyServer(t, http.StatusOK, `{"id":"`+testKeyID+`"}`)
+	r, _ = handleUpdateIntegrationKey(ctx, newReq(map[string]any{
+		"key_id": testKeyID, "permissions": map[string]any{"schedules": "none", "notifications": "send"},
+	}), api)
+	if r.IsError || len(*calls) != 1 || string((*calls)[0].body["permissions"]) != `{"notifications":"send","schedules":"none"}` {
+		t.Fatalf("update: %s, calls %+v", resultText(t, r), *calls)
+	}
+
+	api, calls = keyServer(t, http.StatusOK, `{}`)
+	r, _ = handleUpdateIntegrationKey(ctx, newReq(map[string]any{
+		"key_id": testKeyID, "permissions": map[string]any{"schedules": "manage"},
+	}), api)
+	if !r.IsError || len(*calls) != 0 || !strings.Contains(resultText(t, r), "permissions.schedules must be one of") {
+		t.Errorf("unknown level: %s, %d calls", resultText(t, r), len(*calls))
+	}
+
+	st := mcpserver.NewMCPServer("pushward-test", "0.0.0")
+	RegisterAll(st, client.NewAPIClient("http://127.0.0.1:1", "tok"), nil)
+	for _, tool := range []string{"create_integration_key", "update_integration_key"} {
+		perms, _ := st.GetTool(tool).Tool.InputSchema.Properties["permissions"].(map[string]any)
+		props, _ := perms["properties"].(map[string]any)
+		if _, ok := props["schedules"]; !ok {
+			t.Errorf("%s: permissions has no schedules property: %v", tool, perms)
+		}
+	}
+}
+
 func TestIntegrationKeyTools_BadKeyIDNeverSent(t *testing.T) {
 	for _, id := range []string{"", "../widgets", "not-a-uuid", testKeyID + "/roll"} {
 		api, calls := keyServer(t, http.StatusOK, `{}`)

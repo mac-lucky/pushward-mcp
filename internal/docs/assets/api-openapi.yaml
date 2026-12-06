@@ -3983,6 +3983,12 @@ components:
             - send
             - schedule
           type: string
+        schedules:
+          description: "none: the key lists and gets only the scheduled notifications it created; read: every one of the account, those of other keys and the app without actions and callback_url"
+          enum:
+            - none
+            - read
+          type: string
         sharing:
           description: "none; read: list and get; manage: also create, change and delete"
           enum:
@@ -4040,6 +4046,12 @@ components:
             - none
             - send
             - schedule
+          type: string
+        schedules:
+          description: "none: the key lists and gets only the scheduled notifications it created; read: every one of the account, those of other keys and the app without actions and callback_url"
+          enum:
+            - none
+            - read
           type: string
         sharing:
           description: "none; read: list and get; manage: also create, change and delete"
@@ -4562,7 +4574,7 @@ components:
       additionalProperties: false
       properties:
         cursor:
-          description: Opaque. Pass it as after on the next call; it is unchanged when items is empty.
+          description: Opaque, apart from 0 meaning the beginning. Pass it as after on the next call; it is unchanged when items is empty.
           type: string
         items:
           description: Answers recorded after the cursor, oldest first. Each has status answered.
@@ -5705,8 +5717,9 @@ info:
     | `devices` | `none`, `read`, `manage` | read: `GET /devices`, `GET /devices/{device_id}`, `GET /devices/{device_id}/subscriptions` and `GET /devices/{device_id}/subscriptions/{slug}`; manage: also `PATCH /devices/{device_id}` (rename), `DELETE /devices/{device_id}`, and following and unfollowing activities (`POST` and `DELETE /devices/{device_id}/subscriptions/{slug}`) |
     | `sharing` | `none`, `read`, `manage` | read: `GET /permissions`, `GET /activities/{slug}/permissions`; manage: also `POST /activities/{slug}/permissions`, `POST /permissions/patterns`, `PATCH /permissions/{id}` (these three need a subscription) and `DELETE /permissions/{id}` |
     | `account` | `none`, `read`, `manage` | read: `GET /app/onboarding`, `GET /app/mutes`, `GET /emails/recipients`; manage: also `PATCH /auth/me` (nickname), `PATCH /app/onboarding`, `POST`/`DELETE` `/app/mutes` and the other `/emails/recipients` endpoints |
+    | `schedules` | `none`, `read` | none: `GET /notifications/scheduled` and `GET /notifications/scheduled/{id}` return only the key's own schedules (with notifications at schedule); read: they return every schedule of the account, also without notifications at schedule, those of other keys and the app without `actions` and `callback_url`. Creating and canceling stay with notifications at schedule, on the key's own schedules |
 
-    `devices`, `sharing` and `account` are opt-in: every key starts at `none` on them, the default key included, and they are granted from the app. The default key can give another key no more of them than it was granted.
+    `devices`, `sharing`, `account` and `schedules` are opt-in: every key starts at `none` on them, the default key included, and they are granted from the app. The default key can give another key no more of them than it was granted. Organization keys cannot hold them.
 
     A key has no device of its own: `is_current` is false on every device it lists, and it may remove any of them. Signing in and out, deleting the account, registering devices, purchases, redeeming share codes, the notification inbox and organization membership stay with the app.
 
@@ -8426,12 +8439,12 @@ paths:
       description: "Returns the answers recorded after the cursor `after`, oldest first, with the cursor to pass next. One loop over it reacts to every answer (an automation), instead of one `GET /notifications/answers/{id}` per notification. Each item has the shape of `GET /notifications/answers/{id}`, `collapse_id` and `thread_id` included when the notification was sent with them. Call it first without `after`: the response has no items and the current cursor, so a new reader does not replay the answers kept for 30 days. Take that cursor when the reader is set up, before it sends anything it waits on. An answerable `POST /notifications` response carries `answer_cursor`, the cursor as of that send. A reader that already holds a cursor keeps reading from it. A reader with no cursor yet takes the `answer_cursor` of its first answerable send as its cursor and keeps it; the `answer_cursor` of later sends adds nothing. Cursors are opaque and never compared. A scheduled send's response has no `answer_cursor`; its answers come after it fires, so a cursor taken when it was scheduled covers them. Then call with `after` and `wait` (up to 25 seconds) to hold the request open until the next answer arrives; with nothing new it returns no items and the same cursor. Store the cursor to resume after a restart. An integration key reads only answers to notifications it sent (an organization key's, whichever member answered); the app reads every answer of the account. Waits here have a limit of their own, apart from `GET /notifications/answers/{id}`: two at a time per integration key (or for the app), and a limit per server; past either the call answers 429 with `retry_after_ms`, so retry after it or call without `wait`."
       operationId: listNotificationAnswers
       parameters:
-        - description: "The cursor of your previous response. Leave it out on the first call: that response holds no answers, only the current cursor, so a new reader starts from now instead of replaying the answers kept for 30 days."
+        - description: "The cursor of your previous response. Leave it out on the first call: that response holds no answers, only the current cursor, so a new reader starts from now instead of replaying the answers kept for 30 days. after=0 always starts at the beginning: it replays every kept answer, oldest first, for a reader that keeps no cursor."
           explode: false
           in: query
           name: after
           schema:
-            description: "The cursor of your previous response. Leave it out on the first call: that response holds no answers, only the current cursor, so a new reader starts from now instead of replaying the answers kept for 30 days."
+            description: "The cursor of your previous response. Leave it out on the first call: that response holds no answers, only the current cursor, so a new reader starts from now instead of replaying the answers kept for 30 days. after=0 always starts at the beginning: it replays every kept answer, oldest first, for a reader that keeps no cursor."
             maxLength: 64
             type: string
         - description: Seconds to hold the request open while no answer has arrived after the cursor (long-poll). Returns as soon as one lands, or with no items and the same cursor when the time runs out. Ignored on the first call (no after).
@@ -9351,7 +9364,7 @@ paths:
         - Notifications
   /notifications/scheduled:
     get:
-      description: "Lists scheduled notifications: pending ones soonest first, sent and failed ones (kept 7 days) and canceled ones (kept 24 hours) latest first. An integration key sees only the ones it scheduled."
+      description: "Lists scheduled notifications: pending ones soonest first, sent and failed ones (kept 7 days) and canceled ones (kept 24 hours) latest first. An integration key sees only the ones it scheduled, unless its `schedules` permission is `read`: then it sees every one of the account, and those another key or the app scheduled come back without `actions` and `callback_url`. Needs `notifications` at `schedule` or `schedules` at `read`."
       operationId: listScheduledNotifications
       parameters:
         - description: Filter by status. scheduled (default) also includes notifications being sent right now and lists soonest first; the other filters list latest first. all returns every status, canceled included.
@@ -9438,10 +9451,10 @@ paths:
             application/problem+json:
               examples:
                 insufficient_scope:
-                  summary: Integration key's notifications level is below schedule
+                  summary: Integration key's notifications level is below schedule and its schedules level is none
                   value:
                     code: integration_key.permission_denied
-                    detail: "insufficient permissions: requires notifications:schedule"
+                    detail: "insufficient permissions: requires notifications:schedule or schedules:read"
                     instance: /requests/9f86d081884c7d65
                     status: 403
                     title: Forbidden
@@ -9914,7 +9927,7 @@ paths:
       tags:
         - Notifications
     get:
-      description: Returns one scheduled notification, including the send outcome once it has been sent. An integration key can read only the ones it scheduled.
+      description: "Returns one scheduled notification, including the send outcome once it has been sent. An integration key can read only the ones it scheduled, unless its `schedules` permission is `read`: then it reads any of the account, and one another key or the app scheduled comes back without `actions` and `callback_url`. Needs `notifications` at `schedule` or `schedules` at `read`."
       operationId: getScheduledNotification
       parameters:
         - description: Scheduled notification ID
@@ -9962,10 +9975,10 @@ paths:
             application/problem+json:
               examples:
                 insufficient_scope:
-                  summary: Integration key's notifications level is below schedule
+                  summary: Integration key's notifications level is below schedule and its schedules level is none
                   value:
                     code: integration_key.permission_denied
-                    detail: "insufficient permissions: requires notifications:schedule"
+                    detail: "insufficient permissions: requires notifications:schedule or schedules:read"
                     instance: /requests/9f86d081884c7d65
                     status: 403
                     title: Forbidden
