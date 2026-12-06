@@ -70,6 +70,12 @@ General rules for any code that talks to the PushWard REST API
   `GET /notifications/answers/{id}?wait=20`, which holds the request until the
   tap lands. The first answer wins. Foreground actions without a `url` still
   just open the app.
+- **Say what each option does.** Give an action a one-line `description` (at
+  most 256 characters): the PushWard app and the Mac show it under the title,
+  the Lock Screen and notification-shade buttons do not. When a push would go
+  over its size limit the descriptions are the first thing left out of it, but
+  `GET /notifications` always returns them and the app reads them from there.
+  Keep the title clear on its own.
 - **Many questions: follow the answer stream.** One reader on
   `GET /notifications/answers` (`list_notification_answers`) beats a wait per
   notification. The reader keeps one cursor. With none yet, it takes the
@@ -82,6 +88,20 @@ General rules for any code that talks to the PushWard REST API
   restart resumes without gaps or replays; a full page means call again at
   once. Two waits per key at a time (`429 answer_wait.limit_exceeded` past
   that), and answers are kept 30 days.
+- **Several questions in a row: one notification per step.** Send each
+  question as its own answerable notification with `step`, `step_count` and a
+  `step_group` you pick for the form (1-64 characters, new for each form, the
+  same on all of its questions). All three or none, with
+  `1 <= step <= step_count <= 20`; a partial set or a `step` past `step_count`
+  is a `400 notification.invalid`. Send question N+1 only after reading the
+  answer to N (`wait_for_answer`, or the answer stream above), so it can follow
+  from that answer: the server records each answer on its own and ties nothing
+  together. Make the last step (counted in `step_count`) a review whose body
+  lists the answers, with url-less Submit and Cancel actions, and act only on
+  Submit. The PushWard app (1.35.0 or later on iOS and Mac, 1.9.0 or later on
+  Android) moves from one step to the next on the same screen; older apps show
+  each question as its own notification. `step_group` and the descriptions
+  stay readable beside `encrypted`.
 - **Take back what is no longer true.** Send state alerts with a
   `collapse_id` and, once the state clears, `POST /notifications/retract` with
   `{"collapse_id": "..."}` (`retract_notifications`): the devices remove those
