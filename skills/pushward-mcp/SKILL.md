@@ -354,8 +354,9 @@ to https://pushward.app/docs/teams.
 A local stdio or single-user server started with `PUSHWARD_E2E_KEY` encrypts the title,
 subtitle, body and url of `create_notification` and `create_scheduled_notification` before they
 leave the process; the hosted server never does. The response then has an `encrypted` envelope
-and placeholder text, and only the user's devices holding the key can read the real text. Level,
-actions, metadata, thread, source and target stay readable to the server and to Apple, so keep
+and placeholder text, and only the user's devices holding the key can read the real text. Every
+other field stays readable to the server and to Apple: level, actions with their descriptions,
+metadata, thread, source, target, `tags`, `collapse_id` and a form's `step_group`, so keep
 secrets out of those. Live Activities, widgets, emails and the relay tools are never encrypted,
 so a secret belongs in a notification, not on the Lock Screen card. Encrypted text has room for
 about 2,200 bytes in total. With an organization key the key this server seals with is the

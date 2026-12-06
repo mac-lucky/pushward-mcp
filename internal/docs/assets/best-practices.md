@@ -74,8 +74,8 @@ General rules for any code that talks to the PushWard REST API
   most 256 characters): the PushWard app and the Mac show it under the title,
   the Lock Screen and notification-shade buttons do not. When a push would go
   over its size limit the descriptions are the first thing left out of it, but
-  `GET /notifications` always returns them and the app reads them from there.
-  Keep the title clear on its own.
+  the notification list always returns them and the app fetches them from
+  there. Keep the title clear on its own.
 - **Many questions: follow the answer stream.** One reader on
   `GET /notifications/answers` (`list_notification_answers`) beats a wait per
   notification. The reader keeps one cursor. With none yet, it takes the

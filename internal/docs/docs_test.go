@@ -1,8 +1,12 @@
 package docs
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestDoc_AllKinds(t *testing.T) {
@@ -193,6 +197,74 @@ func TestSlugify(t *testing.T) {
 	} {
 		if got := slugify(tt.in); got != tt.want {
 			t.Errorf("slugify(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// routeRE finds an HTTP route named in prose, e.g. "GET /notifications/answers/{id}?wait=20".
+var routeRE = regexp.MustCompile(`\b(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9_{}/.-]*)`)
+
+// specOperations returns the "METHOD /path" pairs an OpenAPI document defines.
+// yaml.v3 reads the JSON relay spec as well.
+func specOperations(t *testing.T, raw []byte) map[string]bool {
+	t.Helper()
+	var spec struct {
+		Paths map[string]map[string]any `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	ops := map[string]bool{}
+	for path, methods := range spec.Paths {
+		for method := range methods {
+			ops[strings.ToUpper(method)+" "+path] = true
+		}
+	}
+	if len(ops) == 0 {
+		t.Fatal("spec defines no operations")
+	}
+	return ops
+}
+
+// TestBestPractices_RoutesInPublicSpec holds every route the guide names to an
+// operation of the public API spec, or of the relay spec in the relay-provider
+// section. An agent that follows the guide to a route the spec does not have
+// finds no schema for it and no tool that wraps it.
+func TestBestPractices_RoutesInPublicSpec(t *testing.T) {
+	bp, err := BestPractices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaySection, ok, _ := Section(bp, "relay-provider")
+	if !ok || !strings.Contains(bp, relaySection) {
+		t.Fatal("relay-provider section not found")
+	}
+	rest := strings.Replace(bp, relaySection, "", 1)
+
+	apiRaw, err := os.ReadFile("../../openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	relayRaw, err := Doc(KindRelayOpenAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []struct {
+		name string
+		text string
+		ops  map[string]bool
+	}{
+		{"api", rest, specOperations(t, apiRaw)},
+		{"relay-provider", relaySection, specOperations(t, []byte(relayRaw))},
+	} {
+		matches := routeRE.FindAllStringSubmatch(part.text, -1)
+		if len(matches) == 0 {
+			t.Errorf("%s: no routes found, the pattern no longer matches the guide", part.name)
+		}
+		for _, m := range matches {
+			if op := m[1] + " " + m[2]; !part.ops[op] {
+				t.Errorf("%s: best-practices.md names %q, which the spec does not define", part.name, op)
+			}
 		}
 	}
 }
