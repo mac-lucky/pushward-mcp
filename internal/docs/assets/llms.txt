@@ -6,6 +6,8 @@ The API is hosted at `https://api.pushward.app`. An OpenAPI specification is ser
 
 A fully-expanded Markdown bundle of every docs page lives at [/llms-full.txt](https://pushward.app/llms-full.txt) for bulk ingestion.
 
+An agent asked to set PushWard up follows [/agent-setup.md](https://pushward.app/agent-setup.md): the hosted MCP server, its one-time sign-in and a test notification. [/pricing.md](https://pushward.app/pricing.md) lists every plan with its limits and prices, and [/.well-known/agent-skills/index.json](https://pushward.app/.well-known/agent-skills/index.json) indexes the public agent skills.
+
 ## Getting Started
 
 - [Getting Started](https://pushward.app/docs/getting-started): Start sending push notifications to your iPhone or Android phone in under 5 minutes.
@@ -14,11 +16,27 @@ A fully-expanded Markdown bundle of every docs page lives at [/llms-full.txt](ht
 - [PushWard for Android](https://pushward.app/android): The Android app: Live Updates, notifications you can answer and home screen widgets from the same API as the iPhone app
 - [Use cases](https://pushward.app/use-cases): One day of real pushes: which service sends what, through which integration, to which surface
 - [Claude Code and Codex on your phone](https://pushward.app/coding-agents): pushward agent: permission prompts and questions from Claude Code and Codex reach your phone while you are away from the terminal, and your answer goes back to the session
+- [Home Assistant Live Activities](https://pushward.app/home-assistant): The PushWard integration from HACS: Home Assistant entities as Live Activities on iPhone and Live Updates on Android, widgets, notifications whose buttons act in Home Assistant, blueprints, and how it differs from the Companion app
 - [Widget styles](https://pushward.app/widget-styles): The Standard, Bold and Classic looks of PushWard widgets, each next to the earlier design, plus the Checklist and Heatmap templates
 - [Pricing](https://pushward.app/pricing): Free, PushWard Plan, Family, Lifetime and PushWard Team prices, and where each is sold
 - [PushWard Team](https://pushward.app/teams): Organizations for teams: members, groups, routing rules, limited keys, audit log, trial and seat pricing
 - [API Reference](https://pushward.app/api): Interactive OpenAPI explorer for every endpoint
 - [Playground](https://pushward.app/playground): Interactive iPhone and Android phone simulator for previewing PushWard Live Activities, notifications and widgets
+- [Live Activity mockup generator](https://pushward.app/tools/live-activity-mockup): Free, no account: any of the 13 templates on the Lock Screen, in the compact or expanded Dynamic Island or as an Android Live Update, with your text and color, downloaded as a 2x or 3x PNG drawn in the browser
+
+## Use Cases
+
+- [SABnzbd download progress on your iPhone Lock Screen](https://pushward.app/use-cases/sabnzbd-download-progress): The SABnzbd bridge follows the queue and puts the current download on your phone with its speed and time left, then verifying and extracting. It runs next to SABnzbd as one container.
+- [Bambu Lab print progress on your iPhone Lock Screen](https://pushward.app/use-cases/bambu-lab-print-progress): The Bambu Lab bridge reads the printer over its local MQTT channel and shows the layer, the nozzle temperature and the time left until the print is done. Nothing goes through Bambu's cloud.
+- [Unraid parity check progress on your iPhone Lock Screen](https://pushward.app/use-cases/unraid-parity-check-progress): The PushWard plugin for Unraid reads the array's own state and puts a parity check on your phone with its percent done, speed, error count and time left. No container and no Unraid API key.
+- [Proxmox backup jobs on your iPhone Lock Screen](https://pushward.app/use-cases/proxmox-backup-status): Proxmox VE's webhook target posts to PushWard's hosted Relay, and each backup job's result lands on your phone: Backup Complete in green, or Backup Failed in red. There is no container to run.
+- [Gatus uptime alerts on your iPhone Lock Screen](https://pushward.app/use-cases/gatus-uptime-alerts): Gatus posts its alerts to PushWard's hosted Relay. A failing endpoint opens a red card on your phone once it crosses the failure threshold, and the same card turns green when it recovers.
+- [Argo CD sync status on your iPhone Lock Screen](https://pushward.app/use-cases/argocd-sync-status): Argo CD's built-in notifications post to PushWard's hosted Relay, and each sync moves one card through Syncing, Rolling out and Deployed. Quick no-op syncs never wake your phone.
+- [Grafana alerts with their chart on your iPhone Lock Screen](https://pushward.app/use-cases/grafana-alert-timeline): The PushWard app plugin for Grafana opens a timeline card when an alert rule fires, with the series and history it reads from Prometheus or VictoriaMetrics, and ends it when the alert resolves.
+- [GitHub Actions deploy progress on your iPhone Lock Screen](https://pushward.app/use-cases/github-actions-deploy-progress): The PushWard action puts a deploy job on your phone as a card with a segment each for Build, Test and Deploy, and closes it with the job's result. One more step can hold the deploy until you answer.
+- [Terraform apply progress on your iPhone Lock Screen](https://pushward.app/use-cases/terraform-apply): pushward run reads Terraform's -json output as it applies: the card shows the resources applied out of the plan and the latest one Terraform is working on, and ends green with the time the apply took, or red with the resource that failed.
+- [Ansible playbook progress on your iPhone Lock Screen](https://pushward.app/use-cases/ansible-playbook): The maclucky.pushward callback plugin turns every play into a step of one card, shows the task that is running and ends with the recap, in green or in red. When a host fails, a notification lists it with the hosts that changed.
+- [Washing machine countdown from Home Assistant on your iPhone Lock Screen](https://pushward.app/use-cases/home-assistant-washer-countdown): The washer countdown blueprint watches a smart plug: the countdown starts when the washer draws power and ends when it goes quiet, followed by a short notification that it's done.
 
 ## Live Activities
 
@@ -30,10 +48,10 @@ A fully-expanded Markdown bundle of every docs page lives at [/llms-full.txt](ht
 - [Alert Template](https://pushward.app/docs/live-activities/alert): A severity-based template for monitoring alerts. Displays firing alerts with deep-link buttons to dashboards and alert rules.
 - [Gauge Template](https://pushward.app/docs/live-activities/gauge): Monitor a numeric value within a range: the current reading with unit, min/max endpoints, and a progress bar the server fills in for you.
 - [Timeline Template](https://pushward.app/docs/live-activities/timeline): A real-time sparkline chart for tracking values over time. Each push sends a data point; the server accumulates history and delivers the sparkline data to iOS via push notifications.
-- [Board Template](https://pushward.app/docs/live-activities/board): A compact dashboard of up to four labeled tiles - each with a value, icon, trend arrow, and its own tap target - for related metrics at a glance.
+- [Board Template](https://pushward.app/docs/live-activities/board): A compact dashboard of up to four labeled tiles — each with a value, icon, trend arrow, and its own tap target — for related metrics at a glance.
 - [Log Template](https://pushward.app/docs/live-activities/log): A streaming feed of up to 20 newest-first lines, each with optional timestamp and severity. The server keeps a scroll-back backlog you can fetch in-app, while the Live Activity always shows the most recent lines.
-- [Media Template](https://pushward.app/docs/live-activities/media): A Now Playing-style media card: cover art, a live scrubber, and transport buttons that fire your webhooks - control any player from the Lock Screen.
-- [Approval Template](https://pushward.app/docs/live-activities/approval): A question card with 2-4 answer buttons that fire your webhook or record the answer server-side - built for agents, deploy gates, and home automations.
+- [Media Template](https://pushward.app/docs/live-activities/media): A Now Playing-style media card: cover art, a live scrubber, and transport buttons that fire your webhooks — control any player from the Lock Screen.
+- [Approval Template](https://pushward.app/docs/live-activities/approval): A question card with 2-4 answer buttons that fire your webhook or record the answer server-side — built for agents, deploy gates, and home automations.
 - [Checklist Template](https://pushward.app/docs/live-activities/checklist): A short list of items to tick off from the Lock Screen, the Dynamic Island or the Android notification. The server records every tick, pushes it to every device and hands it to your integration.
 - [Code Template](https://pushward.app/docs/live-activities/code): A pickup, pairing or door code in large type, a QR code the phone draws from your text and a countdown to the deadline. A sensitive code stays hidden on a locked phone.
 - [Queue Template](https://pushward.app/docs/live-activities/queue): Up to eight jobs on one card, such as downloads, CI jobs or backups, each with its status, progress and value. The server counts them and ends the card when every one is done.
@@ -41,7 +59,7 @@ A fully-expanded Markdown bundle of every docs page lives at [/llms-full.txt](ht
 ## Notifications
 
 - [Notifications](https://pushward.app/docs/notifications): Send a JSON recipe (title, body and any extras) and PushWard delivers a real push notification to iPhone and Android.
-- [Basics](https://pushward.app/docs/notifications/basics): Title, body, subtitle, and interruption level - the minimum payload for a push notification.
+- [Basics](https://pushward.app/docs/notifications/basics): Title, body, subtitle, and interruption level — the minimum payload for a push notification.
 - [Rich Media](https://pushward.app/docs/notifications/rich-media): Attach an image, video, or audio file. iOS downloads and renders the attachment inline when the user expands the notification; Android shows images.
 - [Actions](https://pushward.app/docs/notifications/actions): Add up to 10 buttons that appear when the user long-presses (or pulls down) the notification. Each button can foreground the app, require authentication, or be styled as destructive.
 - [Notification Answers](https://pushward.app/docs/notifications/answers): Ask a question in a notification and read the answer from the API. PushWard records which button the user tapped, or the reply they typed, so you do not need a webhook of your own.
@@ -64,13 +82,13 @@ A fully-expanded Markdown bundle of every docs page lives at [/llms-full.txt](ht
 - [Widgets API](https://pushward.app/docs/widgets/api): Register, update, list, and delete widgets via REST. Widgets are push-driven: each PATCH sends a small push that refreshes the widget on the user's iPhone or Android devices.
 - [Value widget](https://pushward.app/docs/widgets/templates/value): One big number with an optional unit, label, and trend arrow. Best for sensor readings, counters, and anything that fits on a single line.
 - [Progress widget](https://pushward.app/docs/widgets/templates/progress): How far along something is, drawn as a bar. Best for rollouts, backups, quotas, and any task with a known finish line.
-- [Status widget](https://pushward.app/docs/widgets/templates/status): A single state - healthy, degraded, down - carried by an icon and a severity color instead of a number.
+- [Status widget](https://pushward.app/docs/widgets/templates/status): A single state — healthy, degraded, down — carried by an icon and a severity color instead of a number.
 - [Gauge widget](https://pushward.app/docs/widgets/templates/gauge): A value on a dial between a fixed minimum and maximum. Best for SLOs, error budgets, temperatures, and capacity.
-- [Stat list widget](https://pushward.app/docs/widgets/templates/stat-list): Up to six label and value rows in one card. Best for compact dashboards - MRR, subscribers, trials - where a chart would say less.
+- [Stat list widget](https://pushward.app/docs/widgets/templates/stat-list): Up to six label and value rows in one card. Best for compact dashboards — MRR, subscribers, trials — where a chart would say less.
 - [Trend widget](https://pushward.app/docs/widgets/templates/trend): A current reading with its recent history drawn as a sparkline. Best for latency, throughput, price, or any number worth seeing in context.
 - [Countdown widget](https://pushward.app/docs/widgets/templates/countdown): A countdown to a date that keeps ticking on device between pushes. Add a start date and it fills a progress bar on its own.
 - [Battery widget](https://pushward.app/docs/widgets/templates/battery): Charge levels for up to eight devices, drawn as bars or rings. Best for smart-home batteries, sensors, and anything else you would rather not find flat.
-- [Schedule widget](https://pushward.app/docs/widgets/templates/schedule): A timeline of upcoming periods - tariff prices, delivery windows, shifts - with the period happening now highlighted.
+- [Schedule widget](https://pushward.app/docs/widgets/templates/schedule): A timeline of upcoming periods — tariff prices, delivery windows, shifts — with the period happening now highlighted.
 - [Flow widget](https://pushward.app/docs/widgets/templates/flow): Energy, water, or data moving between sources, storage, and consumers, with a live rate on every leg.
 - [Heatmap widget](https://pushward.app/docs/widgets/templates/heatmap): A calendar grid of daily values, one square per day, shaded from faint to full by value. Best for habits, workouts, energy use, or anything with a daily rhythm.
 
@@ -100,10 +118,15 @@ A fully-expanded Markdown bundle of every docs page lives at [/llms-full.txt](ht
 - [n8n](https://pushward.app/docs/integrations/n8n): A verified n8n community node: send notifications, drive Live Activities and widgets from a workflow, and start one when someone answers.
 - [GitHub Actions](https://pushward.app/docs/integrations/github-actions): Send notifications, show a job as a Live Activity and wait for an answer from inside a workflow with the PushWard action, or track every run with the polling bridge.
 - [Coding agents](https://pushward.app/docs/integrations/coding-agents): Answer Claude Code and Codex permission prompts and questions from your phone while you are away from the terminal. The answer goes back to the session.
+- [Any command](https://pushward.app/docs/integrations/pushward-run): Put pushward run in front of any command and it runs as before, while your phone shows how long it has been going and the last line it printed. When it exits, the card turns green, or red with a notification that carries the last lines of output.
+- [Terraform and OpenTofu](https://pushward.app/docs/integrations/terraform): Run terraform apply or tofu apply with -json through pushward run, and your phone shows a bar of the resources applied out of the plan, the resource being applied and how the run ended. A failed apply sends a notification naming the resources that errored.
+- [Packer](https://pushward.app/docs/integrations/packer): Run packer build with -machine-readable through pushward run, and your phone shows how long the build has been going and its latest message, then Done in green, or the build that failed in red with a notification.
+- [Ansible](https://pushward.app/docs/integrations/ansible): The maclucky.pushward callback plugin puts an ansible-playbook run on your phone: one step per play, the task that is running, the recap at the end, and a notification naming the hosts that failed.
+- [Vagrant](https://pushward.app/docs/integrations/vagrant): Run vagrant up through pushward run to watch the machine come up on your phone, with Vagrant's latest line on a card that counts up. A trigger in the Vagrantfile can send a notification of its own once the machine is up.
 - [SABnzbd](https://pushward.app/docs/integrations/sabnzbd): Track SABnzbd download progress as a Live Activity on your iPhone Lock Screen. See file names, speed, ETA, and post-processing phases in real-time.
 - [Bambu Lab](https://pushward.app/docs/integrations/bambulab): Track Bambu Lab 3D print progress as a Live Activity on your iPhone Lock Screen - layer counts, nozzle temperature, and ETA via local MQTT.
 - [Unraid](https://pushward.app/docs/integrations/unraid): A native Unraid plugin that forwards every Unraid notification to your iPhone and shows parity checks, backups, mover, and UPS events as Live Activities on your Lock Screen.
-- [ArgoCD](https://pushward.app/docs/integrations/argocd): Watch ArgoCD application syncs as a Live Activity on your iPhone Lock Screen - a three-step pipeline from Syncing through Rolling out to Deployed, with sync failures and health regressions flagged in real time.
+- [ArgoCD](https://pushward.app/docs/integrations/argocd): Watch ArgoCD application syncs as a Live Activity on your iPhone Lock Screen — a three-step pipeline from Syncing through Rolling out to Deployed, with sync failures and health regressions flagged in real time.
 
 ## API Reference
 
@@ -120,7 +143,22 @@ A fully-expanded Markdown bundle of every docs page lives at [/llms-full.txt](ht
 
 ## Changelog
 
-- [What's New](https://pushward.app/docs/changelog): Everything new in PushWard - across the app, API, and platform.
+- [What's New](https://pushward.app/docs/changelog): Everything new in PushWard — across the app, API, and platform.
+
+## Comparisons
+
+- [PushWard vs other Live Activity and notification apps](https://pushward.app/compare): Row by row against the other Live Activity apps and the notification apps people script against, with a head-to-head page per app
+- [PushWard vs ActivitySmith](https://pushward.app/compare/activitysmith): ActivitySmith sends Live Activities, push notifications and a Lock Screen metric widget from an API aimed at AI agents and scripts. It has seven Live Activity types, SDKs for Node, Python, Go, PHP, Ruby, Rust and Laravel, an MCP server, and approvals an agent can wait on. It runs on iPhone and iPad; Android is a waitlist.
+- [PushWard vs Aivi](https://pushward.app/compare/aivi): Aivi makes Live Activities and widgets for the smart home. You design each one in the app and feed it from Home Assistant or plain HTTP. Its 13 widget templates include battery, budget, prices, energy, a switchboard and a remote, and it reaches the Apple Watch and CarPlay. It sends no push notifications and runs on Apple devices only.
+- [PushWard vs pushr](https://pushward.app/compare/pushr): pushr sends iPhone pushes and a Live Activity progress card from one HTTP request, and adds uptime checks, heartbeats and an on-call rotation. Its backend is MIT-licensed and you can host it yourself, though Live Activities then stop working. It has one Live Activity layout, no Watch or Mac app, and Android is still coming.
+- [PushWard vs HA LiveKit](https://pushward.app/compare/ha-livekit): HA LiveKit is a free, MIT-licensed iPhone app that turns Home Assistant entities into Live Activities. It has eight layouts, among them door and window, security, climate, energy and vacuum, an in-app builder with a preview, and On and Off buttons for lights and switches. It does Live Activities only: no notifications, widgets, Watch or Android.
+- [PushWard vs Home Assistant Companion](https://pushward.app/compare/home-assistant-companion): Home Assistant Companion is the official Home Assistant app for iPhone, Android and the Mac, free and open source. Your automations send it notifications with actions, critical alerts, and a Live Activity with one layout: title, message, a progress bar or ring and a timer. It brings 13 widget types, and everything runs through your own Home Assistant server. PushWard's integration from the HACS default store works next to it.
+- [PushWard vs Pushover](https://pushward.app/compare/pushover): Pushover is a push service with apps for iOS and Android and clients for desktop browsers. You pay $4.99 once per platform, and Sonarr, Radarr, Uptime Kuma and many other tools can send to it out of the box. Emergency priority repeats an alert until someone acknowledges it, and messages can be end-to-end encrypted.
+- [PushWard vs ntfy](https://pushward.app/compare/ntfy): ntfy is an open-source publish and subscribe service: you send to a topic and every phone or browser subscribed to it gets the message. It is free on ntfy.sh or on your own server, with apps for iOS, Android and the web, and Sonarr, Radarr, Uptime Kuma, Home Assistant and Apprise all support it.
+- [PushWard vs Bark](https://pushward.app/compare/bark): Bark is a free, open-source push app for iPhone, iPad and Apple Watch, with a server you can host yourself. It does critical alerts with a volume level, encrypts the whole payload, and its Watch app works on its own with a device key of its own. There is no Android app.
+- [PushWard vs Pushcut](https://pushward.app/compare/pushcut): Pushcut is an iOS automation app: a notification's buttons can run a Shortcut, a HomeKit scene, a URL or an HTTP request, and it does widgets too. It connects to IFTTT, Zapier and Make, and Sonarr and Radarr can send to it. It runs on iPhone, iPad and Apple Watch.
+- [Pushover alternatives for iPhone](https://pushward.app/alternatives/pushover): Moving off Pushover? Every app here runs on iPhone. For each one: what it is best for, what it costs, where it runs and where it falls short. PushWard's weak spots are listed too.
+- [ntfy alternatives for iPhone](https://pushward.app/alternatives/ntfy): Moving off ntfy? Every app here runs on iPhone. For each one: what it is best for, what it costs, where it runs and where it falls short. PushWard's weak spots are listed too.
 
 ## Optional
 
