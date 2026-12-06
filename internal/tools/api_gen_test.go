@@ -170,6 +170,109 @@ func TestHandleCreateNotification_Snooze(t *testing.T) {
 	}
 }
 
+// A question form needs the fields on both send tools, as a client lists them:
+// an action's description with its 256-character cap, and step, step_count
+// and step_group with their bounds. step_group's bound is only in the spec's
+// prose, so a rewording that drops it fails here.
+func TestNotificationToolSchema_ActionDescriptionAndSteps(t *testing.T) {
+	s := mcpserver.NewMCPServer("pushward-test", "0.0.0")
+	RegisterAll(s, client.NewAPIClient("http://127.0.0.1:1", "tok"), nil)
+	for _, name := range []string{"create_notification", "create_scheduled_notification"} {
+		st := s.GetTool(name)
+		if st == nil {
+			t.Fatalf("%s not registered", name)
+		}
+		buf, err := json.Marshal(st.Tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var listed struct {
+			InputSchema struct {
+				Properties map[string]map[string]any `json:"properties"`
+				Required   []string                  `json:"required"`
+			} `json:"inputSchema"`
+		}
+		if err := json.Unmarshal(buf, &listed); err != nil {
+			t.Fatal(err)
+		}
+		props := listed.InputSchema.Properties
+
+		items, _ := props["actions"]["items"].(map[string]any)
+		itemProps, _ := items["properties"].(map[string]any)
+		desc, _ := itemProps["description"].(map[string]any)
+		if desc["type"] != "string" || desc["maxLength"] != float64(256) || desc["description"] == "" {
+			t.Errorf("%s: actions[].description = %v, want a described string of at most 256", name, desc)
+		}
+		if req, _ := items["required"].([]any); len(req) != 2 || req[0] != "id" || req[1] != "title" {
+			t.Errorf("%s: actions items required = %v, want [id title]", name, items["required"])
+		}
+
+		for _, field := range []string{"step", "step_count"} {
+			d, _ := props[field]["description"].(string)
+			if props[field]["type"] != "number" || !strings.HasSuffix(d, "(min: 1, max: 20)") {
+				t.Errorf("%s: %s = %v, want a number bounded 1 to 20", name, field, props[field])
+			}
+		}
+		if d, _ := props["step_group"]["description"].(string); props["step_group"]["type"] != "string" || !strings.Contains(d, "1-64 characters") {
+			t.Errorf("%s: step_group = %v, want a string that states its 1-64 characters", name, props["step_group"])
+		}
+		for _, r := range listed.InputSchema.Required {
+			if strings.HasPrefix(r, "step") {
+				t.Errorf("%s: %s is required; all three are optional together", name, r)
+			}
+		}
+	}
+}
+
+// The step fields reach the body on both send tools, integers as integers,
+// next to an action description forwarded untouched; left out, none is sent.
+func TestHandleCreateNotification_Steps(t *testing.T) {
+	var bodies []map[string]json.RawMessage
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		bodies = append(bodies, body)
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte(`{"id":1}`))
+	}))
+	defer srv.Close()
+	api := client.NewAPIClient(srv.URL, "tok")
+	ctx := context.Background()
+
+	args := map[string]any{
+		"title": "Release 2.4", "body": "Which region first?",
+		"step": float64(2), "step_count": float64(4), "step_group": "release-24-7f3a",
+		"actions": []any{map[string]any{"id": "eu", "title": "EU", "description": "Smaller traffic, rolls back faster"}},
+	}
+	if result, err := handleCreateNotification(ctx, newReq(args), api); err != nil || result.IsError {
+		t.Fatalf("create_notification: %v %s", err, resultText(t, result))
+	}
+	args["send_at"] = "2030-01-01T09:00:00Z"
+	if result, err := handleCreateScheduledNotification(ctx, newReq(args), api); err != nil || result.IsError {
+		t.Fatalf("create_scheduled_notification: %v %s", err, resultText(t, result))
+	}
+	for i, b := range bodies {
+		if string(b["step"]) != "2" || string(b["step_count"]) != "4" || string(b["step_group"]) != `"release-24-7f3a"` {
+			t.Errorf("request %d: step %s, step_count %s, step_group %s", i, b["step"], b["step_count"], b["step_group"])
+		}
+		if !strings.Contains(string(b["actions"]), `"description":"Smaller traffic, rolls back faster"`) {
+			t.Errorf("request %d: actions %s lost the description", i, b["actions"])
+		}
+	}
+
+	bodies = nil
+	if result, err := handleCreateNotification(ctx, newReq(map[string]any{"title": "T", "body": "B"}), api); err != nil || result.IsError {
+		t.Fatalf("create_notification: %v %s", err, resultText(t, result))
+	}
+	for _, key := range []string{"step", "step_count", "step_group"} {
+		if v, ok := bodies[0][key]; ok {
+			t.Errorf("%s = %s sent, want it left out", key, v)
+		}
+	}
+}
+
 // An approval option can ask for a device unlock before it fires. content_json
 // is forwarded as raw JSON, so the key has to be advertised in the tool
 // description and arrive in the PATCH body untouched.

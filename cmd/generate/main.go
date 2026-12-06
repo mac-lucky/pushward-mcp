@@ -172,7 +172,12 @@ type paramDef struct {
 	Enum      []string
 	GoType    string // Go type used in client struct for Object/Array params (e.g. "*client.MediaAttachment", "[]client.NotificationAction", "[]string", "[]int")
 	ItemsType string // JSON Schema type of an Array param's items ("object", "string" or "integer")
-	Opaque    bool   // forward as json.RawMessage instead of typed unmarshal - for fields whose schema drifts faster than the MCP rebuilds
+	// Items is an object array's item schema (type, properties, required),
+	// so the model sees what each item takes; nil for a primitive array, whose
+	// items are only ItemsType. Opaque arrays get it too: forwarding raw JSON
+	// is about not dropping fields, not about hiding them.
+	Items  map[string]any
+	Opaque bool // forward as json.RawMessage instead of typed unmarshal - for fields whose schema drifts faster than the MCP rebuilds
 	// Nullable forwards an explicit null (a merge-patch clear) instead of
 	// dropping it. Only opaque params can carry it: a typed pointer cannot.
 	Nullable bool
@@ -734,6 +739,7 @@ func schemaToParams(spec *openAPISpec, schema schemaObj, bodyRequired bool) []pa
 				p.GoType = "[]client." + refTypeName(itemsRef)
 			}
 			p.ItemsType = "object"
+			p.Items = objectItems(spec, resolveRef(spec, schemaObj{Ref: itemsRef}))
 			if p.Desc == "" {
 				p.Desc = name
 			}
@@ -947,9 +953,23 @@ func contentJSONDesc(isWidget bool, method string) string {
 		activityImageClause
 }
 
+// objectItems is the item schema of an array of objects for mcp.Items: the
+// properties objectProps gives an object param, plus the ones every item must
+// carry (an action without id or title is refused).
+func objectItems(spec *openAPISpec, s schemaObj) map[string]any {
+	items := map[string]any{"type": "object"}
+	if props := objectProps(spec, s); props != nil {
+		items["properties"] = props
+	}
+	if len(s.Required) > 0 {
+		items["required"] = slices.Clone(s.Required)
+	}
+	return items
+}
+
 // objectProps is an object schema's properties as a JSON Schema map for
-// mcp.Properties: each property's type, array item type, item cap and
-// description. One level deep; nested objects stay a bare "object".
+// mcp.Properties: each property's type, array item type, item and length
+// caps and description. One level deep; nested objects stay a bare "object".
 func objectProps(spec *openAPISpec, s schemaObj) map[string]any {
 	if len(s.Properties) == 0 {
 		return nil
@@ -966,6 +986,11 @@ func objectProps(spec *openAPISpec, s schemaObj) map[string]any {
 		}
 		if prop.MaxItems != nil {
 			def["maxItems"] = *prop.MaxItems
+		}
+		// The prose often leaves the cap out (an action's description says
+		// nothing of its 256), and the hosted server withholds the 422 detail.
+		if prop.MaxLength != nil {
+			def["maxLength"] = *prop.MaxLength
 		}
 		if desc := raw.Desc; desc != "" {
 			def["description"] = asciiReplacer.Replace(desc)
@@ -1419,7 +1444,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 				mcp.Required(),
 {{- end }}
 				mcp.Description({{ quote .Desc }}),
+{{- if .Items }}
+				mcp.Items({{ goLiteral .Items }}),
+{{- else }}
 				mcp.Items(map[string]any{"type": {{ quote .ItemsType }}}),
+{{- end }}
 			),
 {{- else if eq .MCPType "Object" }}
 			mcp.WithObject({{ quote .Name }},

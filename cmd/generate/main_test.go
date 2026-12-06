@@ -1419,6 +1419,61 @@ func TestBuildAPITools_NotificationAckParams(t *testing.T) {
 	}
 }
 
+// An array of objects shows the model each item's fields, their length caps
+// and the ones every item needs, opaque or not; a primitive array keeps its
+// bare item type.
+func TestBuildAPITools_ObjectArrayItems(t *testing.T) {
+	descMax := 256
+	spec := &openAPISpec{Paths: map[string]pathItem{"/notifications": {"post": operation{
+		OperationID: "createNotification",
+		RequestBody: &requestBody{Required: true, Content: map[string]mediaTypeObject{"application/json": {Schema: schemaObj{
+			Properties: map[string]schemaObj{
+				"actions": {Type: []any{"array", "null"}, Items: &schemaObj{Ref: "#/components/schemas/NotificationAction"}},
+				"tags":    {Type: "array", Items: &schemaObj{Type: "string"}},
+			},
+		}}}},
+	}}}}
+	spec.Components.Schemas = map[string]schemaObj{"NotificationAction": {
+		Type:     "object",
+		Required: []string{"id", "title"},
+		Properties: map[string]schemaObj{
+			"id":          {Type: "string"},
+			"title":       {Type: "string"},
+			"description": {Type: "string", MaxLength: &descMax, Desc: "One line under the title"},
+		},
+	}}
+	tools := buildAPITools(spec)
+	params := map[string]paramDef{}
+	for _, p := range tools[0].Params {
+		params[p.Name] = p
+	}
+	a := params["actions"]
+	if a.MCPType != "Array" || !a.Opaque || a.ItemsType != "object" || a.Items["type"] != "object" {
+		t.Fatalf("actions = %+v, want an opaque array of objects", a)
+	}
+	props, _ := a.Items["properties"].(map[string]any)
+	if d, _ := props["description"].(map[string]any); d["maxLength"] != 256 || d["description"] != "One line under the title" {
+		t.Errorf("actions[].description = %v, want its description and maxLength 256", props["description"])
+	}
+	if req, _ := a.Items["required"].([]string); !slices.Equal(req, []string{"id", "title"}) {
+		t.Errorf("actions items required = %v, want [id title]", a.Items["required"])
+	}
+	if p := params["tags"]; p.Items != nil {
+		t.Errorf("tags items = %v, want none past the item type", p.Items)
+	}
+	out := string(renderTemplate(apiToolsTemplate, tools))
+	for _, want := range []string{
+		`"maxLength": 256`,
+		`"required": []string{"id", "title"}, "type": "object"}),`,
+		`mcp.Items(map[string]any{"type": "string"})`,
+		"input.Actions = json.RawMessage(buf)",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("generated code lacks %q", want)
+		}
+	}
+}
+
 func TestGoLiteral(t *testing.T) {
 	got := goLiteral(map[string]any{"b": 2, "a": map[string]any{"type": "array", "enum": []string{"x", "y"}}})
 	want := `map[string]any{"a": map[string]any{"enum": []string{"x", "y"}, "type": "array"}, "b": 2}`

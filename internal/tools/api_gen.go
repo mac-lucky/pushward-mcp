@@ -79,7 +79,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			),
 			mcp.WithObject("schedule",
 				mcp.Description("Daily window; with until set too, a schedule that ends."),
-				mcp.Properties(map[string]any{"end_minute": map[string]any{"description": "End of the window (exclusive), minutes since local midnight; below start_minute the window wraps past midnight. Never equal to start_minute.", "type": "integer"}, "start_minute": map[string]any{"description": "Start of the window, minutes since local midnight.", "type": "integer"}, "time_zone": map[string]any{"description": "IANA time zone the window is in, e.g. Europe/Warsaw.", "type": "string"}}),
+				mcp.Properties(map[string]any{"end_minute": map[string]any{"description": "End of the window (exclusive), minutes since local midnight; below start_minute the window wraps past midnight. Never equal to start_minute.", "type": "integer"}, "start_minute": map[string]any{"description": "Start of the window, minutes since local midnight.", "type": "integer"}, "time_zone": map[string]any{"description": "IANA time zone the window is in, e.g. Europe/Warsaw.", "maxLength": 64, "type": "string"}}),
 			),
 			mcp.WithString("target",
 				mcp.Required(),
@@ -106,11 +106,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithObject("acknowledge",
 				mcp.Description("Repeat the notification until someone acknowledges it: any tap on an action without a url that does not open the app (foreground false) counts, and when there is none the server adds an Acknowledge button (id pw_ack). Track it with GET /notifications/receipts/{id} (the response's receipt). Not with push false or level passive. At most 25 active per account. An empty object is ignored here: set at least one field, e.g. {\"repeat_seconds\": 60}."),
-				mcp.Properties(map[string]any{"action_title": map[string]any{"description": "Label of the acknowledge button the server adds (id pw_ack) when no action without a url is present. Default Acknowledge.", "type": "string"}, "expire_seconds": map[string]any{"description": "Seconds after which the notification stops repeating and its receipt expires (60-10800, default 3600).", "type": "integer"}, "repeat_seconds": map[string]any{"description": "Seconds between repeats while nobody has acknowledged the notification (30-3600, default 60). At most 50 repeats are sent.", "type": "integer"}}),
+				mcp.Properties(map[string]any{"action_title": map[string]any{"description": "Label of the acknowledge button the server adds (id pw_ack) when no action without a url is present. Default Acknowledge.", "maxLength": 64, "type": "string"}, "expire_seconds": map[string]any{"description": "Seconds after which the notification stops repeating and its receipt expires (60-10800, default 3600).", "type": "integer"}, "repeat_seconds": map[string]any{"description": "Seconds between repeats while nobody has acknowledged the notification (30-3600, default 60). At most 50 repeats are sent.", "type": "integer"}}),
 			),
 			mcp.WithArray("actions",
 				mcp.Description("Server-driven action buttons. Max 10 (Apple cap)."),
-				mcp.Items(map[string]any{"type": "object"}),
+				mcp.Items(map[string]any{"properties": map[string]any{"authentication_required": map[string]any{"description": "Require device unlock before firing", "type": "boolean"}, "body": map[string]any{"description": "HTTP request body for http(s) action URLs. <=1KB. Ignored for custom-scheme URLs.", "maxLength": 1024, "type": "string"}, "description": map[string]any{"description": "One line shown under the action's title in the PushWard app and on the Mac, not on Lock Screen or notification-shade buttons. Sent in the push when it fits: when the push would exceed its size limit, the descriptions are the first thing left out of it. The notification list always returns them. Stays plaintext beside encrypted, like title.", "maxLength": 256, "type": "string"}, "destructive": map[string]any{"description": "Render the action label in red", "type": "boolean"}, "foreground": map[string]any{"description": "Bring the app to the foreground when tapped", "type": "boolean"}, "headers": map[string]any{"description": "HTTP headers for http(s) action URLs. Total <=1KB. Ignored for custom-scheme URLs.", "type": "object"}, "icon": map[string]any{"description": "SF Symbol name (iOS 15+)", "maxLength": 64, "type": "string"}, "id": map[string]any{"description": "Stable identifier returned when the user taps this action", "maxLength": 64, "type": "string"}, "method": map[string]any{"description": "HTTP method for http(s) action URLs (case-insensitive; default GET when omitted). One of GET, POST, PUT, PATCH, DELETE, HEAD. Ignored for custom-scheme URLs.", "type": "string"}, "text_input": map[string]any{"description": "Show an inline text field when the action is tapped (reply-with-text). Requires a silent (non-foreground) action with an http(s) url or no url. With a url, the typed text replaces {{input}} in body; without the placeholder it is sent as {\"text\": ...} (merged into a JSON-object body, replacing other body shapes). Without a url, the server records the reply (GET /notifications/answers/{id}).", "type": "boolean"}, "text_input_button_title": map[string]any{"description": "Label of the send button next to the reply field (defaults to the action title on-device). Requires text_input.", "maxLength": 64, "type": "string"}, "text_input_placeholder": map[string]any{"description": "Placeholder shown in the reply text field. Requires text_input.", "maxLength": 64, "type": "string"}, "title": map[string]any{"description": "Button label shown to the user", "maxLength": 64, "type": "string"}, "url": map[string]any{"description": "URL opened/dispatched when the action is tapped. Any URL scheme is accepted except javascript:, data:, and file:. http(s) URLs require a host. Omit it on a silent (non-foreground) action to have the server record the tap, and any typed reply, instead: read it with GET /notifications/answers/{id}.", "maxLength": 2048, "type": "string"}}, "required": []string{"id", "title"}, "type": "object"}),
 			),
 			mcp.WithString("activity_slug",
 				mcp.Description("activity_slug"),
@@ -136,7 +136,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			),
 			mcp.WithObject("media",
 				mcp.Description("Rich media attachment (image, video, or audio). HTTPS only."),
-				mcp.Properties(map[string]any{"type": map[string]any{"description": "Media type", "enum": []string{"image", "video", "audio"}, "type": "string"}, "url": map[string]any{"description": "HTTPS URL of the media file", "type": "string"}}),
+				mcp.Properties(map[string]any{"type": map[string]any{"description": "Media type", "enum": []string{"image", "video", "audio"}, "type": "string"}, "url": map[string]any{"description": "HTTPS URL of the media file", "maxLength": 2048, "type": "string"}}),
 			),
 			mcp.WithBoolean("open_url_on_tap",
 				mcp.Description("When true, a plain tap on the notification opens its url instead of the notification, if the device trusts that link (its host or scheme is on the user's trusted links, or link confirmation is off). Other links open the notification first, where the link asks before opening. Requires url, or encrypted with the url inside. Stays plaintext beside encrypted. App versions without support open the notification as before."),
@@ -153,6 +153,15 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			),
 			mcp.WithString("source_display_name",
 				mcp.Description("Human-readable source name"),
+			),
+			mcp.WithNumber("step",
+				mcp.Description("For a form of several questions sent as separate notifications, one notification per question: this notification's question number, 1 to step_count. Set step, step_count and step_group together or none of them. The PushWard app shows the step and moves from one question of a step_group to the next in place. Stays plaintext beside encrypted. App versions without support show each question as its own notification. (min: 1, max: 20)"),
+			),
+			mcp.WithNumber("step_count",
+				mcp.Description("How many questions the form has, 1-20. Set with step and step_group. (min: 1, max: 20)"),
+			),
+			mcp.WithString("step_group",
+				mcp.Description("Links the notifications of one form: every question of the form carries the same step_group, which the sender picks (1-64 characters, a new one for each form). Set with step and step_count."),
 			),
 			mcp.WithString("subtitle",
 				mcp.Description("Notification subtitle"),
@@ -195,11 +204,11 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			mcp.WithOpenWorldHintAnnotation(true),
 			mcp.WithObject("acknowledge",
 				mcp.Description("Repeat the notification until someone acknowledges it: any tap on an action without a url that does not open the app (foreground false) counts, and when there is none the server adds an Acknowledge button (id pw_ack). Track it with GET /notifications/receipts/{id} (the response's receipt). Not with push false or level passive. At most 25 active per account. An empty object is ignored here: set at least one field, e.g. {\"repeat_seconds\": 60}."),
-				mcp.Properties(map[string]any{"action_title": map[string]any{"description": "Label of the acknowledge button the server adds (id pw_ack) when no action without a url is present. Default Acknowledge.", "type": "string"}, "expire_seconds": map[string]any{"description": "Seconds after which the notification stops repeating and its receipt expires (60-10800, default 3600).", "type": "integer"}, "repeat_seconds": map[string]any{"description": "Seconds between repeats while nobody has acknowledged the notification (30-3600, default 60). At most 50 repeats are sent.", "type": "integer"}}),
+				mcp.Properties(map[string]any{"action_title": map[string]any{"description": "Label of the acknowledge button the server adds (id pw_ack) when no action without a url is present. Default Acknowledge.", "maxLength": 64, "type": "string"}, "expire_seconds": map[string]any{"description": "Seconds after which the notification stops repeating and its receipt expires (60-10800, default 3600).", "type": "integer"}, "repeat_seconds": map[string]any{"description": "Seconds between repeats while nobody has acknowledged the notification (30-3600, default 60). At most 50 repeats are sent.", "type": "integer"}}),
 			),
 			mcp.WithArray("actions",
 				mcp.Description("Server-driven action buttons. Max 10 (Apple cap)."),
-				mcp.Items(map[string]any{"type": "object"}),
+				mcp.Items(map[string]any{"properties": map[string]any{"authentication_required": map[string]any{"description": "Require device unlock before firing", "type": "boolean"}, "body": map[string]any{"description": "HTTP request body for http(s) action URLs. <=1KB. Ignored for custom-scheme URLs.", "maxLength": 1024, "type": "string"}, "description": map[string]any{"description": "One line shown under the action's title in the PushWard app and on the Mac, not on Lock Screen or notification-shade buttons. Sent in the push when it fits: when the push would exceed its size limit, the descriptions are the first thing left out of it. The notification list always returns them. Stays plaintext beside encrypted, like title.", "maxLength": 256, "type": "string"}, "destructive": map[string]any{"description": "Render the action label in red", "type": "boolean"}, "foreground": map[string]any{"description": "Bring the app to the foreground when tapped", "type": "boolean"}, "headers": map[string]any{"description": "HTTP headers for http(s) action URLs. Total <=1KB. Ignored for custom-scheme URLs.", "type": "object"}, "icon": map[string]any{"description": "SF Symbol name (iOS 15+)", "maxLength": 64, "type": "string"}, "id": map[string]any{"description": "Stable identifier returned when the user taps this action", "maxLength": 64, "type": "string"}, "method": map[string]any{"description": "HTTP method for http(s) action URLs (case-insensitive; default GET when omitted). One of GET, POST, PUT, PATCH, DELETE, HEAD. Ignored for custom-scheme URLs.", "type": "string"}, "text_input": map[string]any{"description": "Show an inline text field when the action is tapped (reply-with-text). Requires a silent (non-foreground) action with an http(s) url or no url. With a url, the typed text replaces {{input}} in body; without the placeholder it is sent as {\"text\": ...} (merged into a JSON-object body, replacing other body shapes). Without a url, the server records the reply (GET /notifications/answers/{id}).", "type": "boolean"}, "text_input_button_title": map[string]any{"description": "Label of the send button next to the reply field (defaults to the action title on-device). Requires text_input.", "maxLength": 64, "type": "string"}, "text_input_placeholder": map[string]any{"description": "Placeholder shown in the reply text field. Requires text_input.", "maxLength": 64, "type": "string"}, "title": map[string]any{"description": "Button label shown to the user", "maxLength": 64, "type": "string"}, "url": map[string]any{"description": "URL opened/dispatched when the action is tapped. Any URL scheme is accepted except javascript:, data:, and file:. http(s) URLs require a host. Omit it on a silent (non-foreground) action to have the server record the tap, and any typed reply, instead: read it with GET /notifications/answers/{id}.", "maxLength": 2048, "type": "string"}}, "required": []string{"id", "title"}, "type": "object"}),
 			),
 			mcp.WithString("activity_slug",
 				mcp.Description("activity_slug"),
@@ -225,7 +234,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			),
 			mcp.WithObject("media",
 				mcp.Description("Rich media attachment (image, video, or audio). HTTPS only."),
-				mcp.Properties(map[string]any{"type": map[string]any{"description": "Media type", "enum": []string{"image", "video", "audio"}, "type": "string"}, "url": map[string]any{"description": "HTTPS URL of the media file", "type": "string"}}),
+				mcp.Properties(map[string]any{"type": map[string]any{"description": "Media type", "enum": []string{"image", "video", "audio"}, "type": "string"}, "url": map[string]any{"description": "HTTPS URL of the media file", "maxLength": 2048, "type": "string"}}),
 			),
 			mcp.WithBoolean("open_url_on_tap",
 				mcp.Description("When true, a plain tap on the notification opens its url instead of the notification, if the device trusts that link (its host or scheme is on the user's trusted links, or link confirmation is off). Other links open the notification first, where the link asks before opening. Requires url, or encrypted with the url inside. Stays plaintext beside encrypted. App versions without support open the notification as before."),
@@ -235,7 +244,7 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			),
 			mcp.WithObject("recurrence",
 				mcp.Description("Repeat the notification on a cron schedule: {cron, timezone, until, count}. cron is a 5-field expression (minute hour day-of-month month day-of-week, e.g. \"0 8 * * 1-5\" for weekdays at 08:00) or @daily/@weekly/@monthly, evaluated in timezone (IANA, required); sends must be at least 15 minutes apart. until (RFC 3339, inclusive) or count ends the series. The schedule keeps one id for the whole series and holds one pending slot; canceling it stops the series."),
-				mcp.Properties(map[string]any{"count": map[string]any{"description": "Total number of sends, max 1000; a skipped send (quota used up) does not count. Cannot be combined with until.", "type": "integer"}, "cron": map[string]any{"description": "Standard 5-field cron expression (minute hour day-of-month month day-of-week), or @daily, @weekly, @monthly, @yearly, @hourly. Evaluated in timezone. Sends must be at least 15 minutes apart.", "type": "string"}, "timezone": map[string]any{"description": "IANA time zone the cron expression is evaluated in; its times are local wall-clock times, kept across DST changes.", "type": "string"}, "until": map[string]any{"description": "Last allowed send time (inclusive). Cannot be combined with count.", "type": "string"}}),
+				mcp.Properties(map[string]any{"count": map[string]any{"description": "Total number of sends, max 1000; a skipped send (quota used up) does not count. Cannot be combined with until.", "type": "integer"}, "cron": map[string]any{"description": "Standard 5-field cron expression (minute hour day-of-month month day-of-week), or @daily, @weekly, @monthly, @yearly, @hourly. Evaluated in timezone. Sends must be at least 15 minutes apart.", "maxLength": 128, "type": "string"}, "timezone": map[string]any{"description": "IANA time zone the cron expression is evaluated in; its times are local wall-clock times, kept across DST changes.", "type": "string"}, "until": map[string]any{"description": "Last allowed send time (inclusive). Cannot be combined with count.", "type": "string"}}),
 			),
 			mcp.WithString("send_at",
 				mcp.Description("When to send the notification (RFC 3339). Must be in the future and at most 365 days ahead. Required unless recurrence is set; with recurrence, the first send is the first cron match at or after send_at (default: now)."),
@@ -249,6 +258,15 @@ func registerAPITools(s *mcpserver.MCPServer, api *client.APIClient) {
 			),
 			mcp.WithString("source_display_name",
 				mcp.Description("Human-readable source name"),
+			),
+			mcp.WithNumber("step",
+				mcp.Description("For a form of several questions sent as separate notifications, one notification per question: this notification's question number, 1 to step_count. Set step, step_count and step_group together or none of them. The PushWard app shows the step and moves from one question of a step_group to the next in place. Stays plaintext beside encrypted. App versions without support show each question as its own notification. (min: 1, max: 20)"),
+			),
+			mcp.WithNumber("step_count",
+				mcp.Description("How many questions the form has, 1-20. Set with step and step_group. (min: 1, max: 20)"),
+			),
+			mcp.WithString("step_group",
+				mcp.Description("Links the notifications of one form: every question of the form carries the same step_group, which the sender picks (1-64 characters, a new one for each form). Set with step and step_count."),
 			),
 			mcp.WithString("subtitle",
 				mcp.Description("Notification subtitle"),
@@ -800,6 +818,17 @@ func handleCreateNotification(ctx context.Context, req mcp.CallToolRequest, api 
 	} else if v != "" {
 		input.SourceDisplayName = v
 	}
+	if v := req.GetFloat("step", math.NaN()); !math.IsNaN(v) {
+		input.Step = &v
+	}
+	if v := req.GetFloat("step_count", math.NaN()); !math.IsNaN(v) {
+		input.StepCount = &v
+	}
+	if v, err := optionalString(req, "step_group"); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	} else if v != "" {
+		input.StepGroup = v
+	}
 	if v, err := optionalString(req, "subtitle"); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	} else if v != "" {
@@ -974,6 +1003,17 @@ func handleCreateScheduledNotification(ctx context.Context, req mcp.CallToolRequ
 		return mcp.NewToolResultError(err.Error()), nil
 	} else if v != "" {
 		input.SourceDisplayName = v
+	}
+	if v := req.GetFloat("step", math.NaN()); !math.IsNaN(v) {
+		input.Step = &v
+	}
+	if v := req.GetFloat("step_count", math.NaN()); !math.IsNaN(v) {
+		input.StepCount = &v
+	}
+	if v, err := optionalString(req, "step_group"); err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	} else if v != "" {
+		input.StepGroup = v
 	}
 	if v, err := optionalString(req, "subtitle"); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil

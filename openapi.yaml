@@ -3534,6 +3534,29 @@ components:
           description: Human-readable source name
           maxLength: 256
           type: string
+        step:
+          description: "For a form of several questions sent as separate notifications, one notification per question: this notification's question number, 1 to step_count. Set step, step_count and step_group together or none of them. The PushWard app shows the step and moves from one question of a step_group to the next in place. Stays plaintext beside encrypted. App versions without support show each question as its own notification."
+          examples:
+            - 2
+          format: int64
+          maximum: 20
+          minimum: 1
+          type: integer
+        step_count:
+          description: How many questions the form has, 1-20. Set with step and step_group.
+          examples:
+            - 3
+          format: int64
+          maximum: 20
+          minimum: 1
+          type: integer
+        step_group:
+          description: "Links the notifications of one form: every question of the form carries the same step_group, which the sender picks (1-64 characters, a new one for each form). Set with step and step_count."
+          examples:
+            - deploy-review-7f3a
+          maxLength: 64
+          minLength: 1
+          type: string
         subtitle:
           description: Notification subtitle
           maxLength: 256
@@ -3782,6 +3805,29 @@ components:
         source_display_name:
           description: Human-readable source name
           maxLength: 256
+          type: string
+        step:
+          description: "For a form of several questions sent as separate notifications, one notification per question: this notification's question number, 1 to step_count. Set step, step_count and step_group together or none of them. The PushWard app shows the step and moves from one question of a step_group to the next in place. Stays plaintext beside encrypted. App versions without support show each question as its own notification."
+          examples:
+            - 2
+          format: int64
+          maximum: 20
+          minimum: 1
+          type: integer
+        step_count:
+          description: How many questions the form has, 1-20. Set with step and step_group.
+          examples:
+            - 3
+          format: int64
+          maximum: 20
+          minimum: 1
+          type: integer
+        step_group:
+          description: "Links the notifications of one form: every question of the form carries the same step_group, which the sender picks (1-64 characters, a new one for each form). Set with step and step_count."
+          examples:
+            - deploy-review-7f3a
+          maxLength: 64
+          minLength: 1
           type: string
         subtitle:
           description: Notification subtitle
@@ -5018,6 +5064,23 @@ components:
           examples:
             - GitHub Actions
           type: string
+        step:
+          description: This notification's question number in a form of several questions (1 to step_count), when the sender sent one. Comes with step_count and step_group.
+          examples:
+            - 2
+          format: int64
+          type: integer
+        step_count:
+          description: How many questions the form has. Comes with step and step_group.
+          examples:
+            - 3
+          format: int64
+          type: integer
+        step_group:
+          description: "The sender's id of the form: every question of one form carries the same step_group. Comes with step and step_count."
+          examples:
+            - deploy-review-7f3a
+          type: string
         subtitle:
           examples:
             - pushward-server v2.4.0
@@ -5073,6 +5136,12 @@ components:
         body:
           description: HTTP request body for http(s) action URLs. <=1KB. Ignored for custom-scheme URLs.
           maxLength: 1024
+          type: string
+        description:
+          description: "One line shown under the action's title in the PushWard app and on the Mac, not on Lock Screen or notification-shade buttons. Sent in the push when it fits: when the push would exceed its size limit, the descriptions are the first thing left out of it. The notification list always returns them. Stays plaintext beside encrypted, like title."
+          examples:
+            - Roll the release out to every replica now
+          maxLength: 256
           type: string
         destructive:
           description: Render the action label in red
@@ -6649,6 +6718,29 @@ components:
             - failed
             - canceled
           readOnly: true
+          type: string
+        step:
+          description: "For a form of several questions sent as separate notifications, one notification per question: this notification's question number, 1 to step_count. Set step, step_count and step_group together or none of them. The PushWard app shows the step and moves from one question of a step_group to the next in place. Stays plaintext beside encrypted. App versions without support show each question as its own notification."
+          examples:
+            - 2
+          format: int64
+          maximum: 20
+          minimum: 1
+          type: integer
+        step_count:
+          description: How many questions the form has, 1-20. Set with step and step_group.
+          examples:
+            - 3
+          format: int64
+          maximum: 20
+          minimum: 1
+          type: integer
+        step_group:
+          description: "Links the notifications of one form: every question of the form carries the same step_group, which the sender picks (1-64 characters, a new one for each form). Set with step and step_count."
+          examples:
+            - deploy-review-7f3a
+          maxLength: 64
+          minLength: 1
           type: string
         subtitle:
           description: Notification subtitle
@@ -12335,6 +12427,15 @@ paths:
                     status: 400
                     title: Bad Request
                     type: https://pushward.app/errors/bad-request
+                steps_invalid:
+                  summary: step, step_count and step_group not set together, or step past step_count
+                  value:
+                    code: notification.invalid
+                    detail: step, step_count and step_group must be set together
+                    instance: /requests/9f86d081884c7d65
+                    status: 400
+                    title: Bad Request
+                    type: https://pushward.app/errors/bad-request
               schema:
                 $ref: "#/components/schemas/Problem"
           description: Bad Request
@@ -13695,6 +13796,15 @@ paths:
                   value:
                     code: scheduled_notification.invalid
                     detail: send_at must be in the future
+                    instance: /requests/9f86d081884c7d65
+                    status: 400
+                    title: Bad Request
+                    type: https://pushward.app/errors/bad-request
+                steps_invalid:
+                  summary: step, step_count and step_group not set together, or step past step_count
+                  value:
+                    code: notification.invalid
+                    detail: step, step_count and step_group must be set together
                     instance: /requests/9f86d081884c7d65
                     status: 400
                     title: Bad Request

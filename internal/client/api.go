@@ -351,6 +351,12 @@ type CreateNotificationInput struct {
 	// them). The device re-shows the notification itself; the server records
 	// nothing. Not with Acknowledge, and stays plaintext like Actions.
 	Snooze []int `json:"snooze,omitempty"`
+	// Step, StepCount and StepGroup place the notification in a form of
+	// several questions, one notification per question. All three or none;
+	// the server checks the combination. Plaintext beside Encrypted.
+	Step      *float64 `json:"step,omitempty"`
+	StepCount *float64 `json:"step_count,omitempty"`
+	StepGroup string   `json:"step_group,omitempty"`
 }
 
 // CreateNotification creates an in-app notification with optional APNs push.
@@ -399,6 +405,9 @@ type CreateScheduledNotificationInput struct {
 	Tags              []string          `json:"tags,omitempty"`
 	CallbackURL       string            `json:"callback_url,omitempty"`
 	Snooze            []int             `json:"snooze,omitempty"`
+	Step              *float64          `json:"step,omitempty"`
+	StepCount         *float64          `json:"step_count,omitempty"`
+	StepGroup         string            `json:"step_group,omitempty"`
 }
 
 // Recurrence repeats a scheduled notification on a cron schedule evaluated in
